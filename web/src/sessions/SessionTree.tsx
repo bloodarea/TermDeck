@@ -5,7 +5,7 @@ import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import type { SessionSummary } from '../lib/api'
-import { IconCaretRight, IconDesktop } from '../icons'
+import { IconCaretRight, IconDesktop, IconFolder } from '../icons'
 
 interface SessionTreeProps {
   renderGroupActions?: (group: string) => ReactNode
@@ -43,15 +43,20 @@ export default function SessionTree({ renderGroupActions, sessions, collapsed, a
 
   return <div className="session-tree" data-testid="session-tree">
     {[...groups].map(([group, items]) => <section className="conversation-group" data-testid={`session-group-${group}`} key={group}>
-      <button type="button" className="toggleBtn-wrapper" data-testid={`session-group-toggle-${group}`}
-        aria-expanded={!collapsed.has(group)} onClick={() => onToggle(group)}
-        // 分组标题吃掉右键，避免落到侧栏空白菜单上（分组菜单待实现）
-        onContextMenu={(event) => event.stopPropagation()}>
-        <span className="group-name">{group}</span>
-        <span className="group-meta"><span className="group-count">{items.length}</span>
-          <IconCaretRight className={`group-caret${collapsed.has(group) ? '' : ' is-expanded'}`} /></span>
-      </button>
-      {renderGroupActions?.(group)}
+      {/* 分组标题行：左侧折叠箭头 + 文件夹 + 名称，右侧计数与「悬浮才出现的 ⋯ / ＋」。
+          悬浮操作常驻 DOM 但默认不可见，:focus-within 时同样显示，键盘可达。 */}
+      <div className="conversation-group-head" data-testid={`session-group-head-${group}`}>
+        <button type="button" className="toggleBtn-wrapper" data-testid={`session-group-toggle-${group}`}
+          aria-expanded={!collapsed.has(group)} onClick={() => onToggle(group)}
+          // 分组标题吃掉右键，避免落到侧栏空白菜单上
+          onContextMenu={(event) => event.stopPropagation()}>
+          <IconCaretRight className={`group-caret${collapsed.has(group) ? '' : ' is-expanded'}`} />
+          <IconFolder className="group-icon" />
+          <span className="group-name">{group}</span>
+          <span className="group-meta"><span className="group-count">{items.length}</span></span>
+        </button>
+        {renderGroupActions?.(group)}
+      </div>
       <div className={`inner-wrapper${collapsed.has(group) ? ' is-collapsed' : ''}`} data-testid={`session-group-items-${group}`} aria-hidden={collapsed.has(group)}>
         <div className="inner-list">
         {items.map((session) => editing?.sessionId === session.id ? <div key={session.id} className="session-item session-menu-editing" data-testid={`session-item-${session.id}`}>

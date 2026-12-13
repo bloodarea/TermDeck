@@ -4,12 +4,13 @@
 //  1. Logo 走 <Logo> 组件按主题切换，不得引用原产品图片。
 //  2. 凭证仅由 SessionModal 的组件状态承载。
 //  3. 「创建本地终端」不弹窗——直接开终端（见 docs/internal/research/ 下的会话弹窗实测 §4）。
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { JSX } from 'react'
 import type { SessionSummary } from '../lib/api'
 import SessionModal from '../sessions/SessionModal'
 import Logo from '../components/Logo'
 import { useWorkspace } from '../sessions/store'
+import { tdToast } from '../lib/toast'
 import '../styles/home.css'
 
 export interface HomeQuickEntryProps {
@@ -18,13 +19,7 @@ export interface HomeQuickEntryProps {
 
 export default function HomeQuickEntry(_props: HomeQuickEntryProps): JSX.Element {
   const [modalOpen, setModalOpen] = useState(false)
-  const [toast, setToast] = useState('')
   const openTab = useWorkspace((s) => s.openTab)
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(''), 3000)
-    return () => clearTimeout(timer)
-  }, [toast])
 
   return (
     <main className="quick-entry" data-testid="home-quick-entry">
@@ -72,9 +67,8 @@ export default function HomeQuickEntry(_props: HomeQuickEntryProps): JSX.Element
         open={modalOpen}
         mode="create"
         onCancel={() => setModalOpen(false)}
-        onSubmit={() => { setModalOpen(false); setToast('会话已保存') }}
+        onSubmit={() => { setModalOpen(false); tdToast.success(<span data-testid="home-local-toast">会话已保存</span>, { id: 'home-local-toast' }) }}
       />
-      {toast && <div className="home-local-toast" data-testid="home-local-toast" role="status" aria-live="polite">{toast}</div>}
     </main>
   )
 }

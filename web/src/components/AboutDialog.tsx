@@ -132,7 +132,7 @@ export default function AboutDialog(props: DialogProps) {
       <div className="td-dialog-brand">
         <Logo size={64} className="td-dialog-logo" testId="about-dialog-logo" />
         <h3>TermDeck</h3>
-        <p>{t("版本 0.1.0-alpha.2")}</p>
+        <p>{t("版本 0.1.0-alpha.3")}</p>
         <p>{t("简单、安全、稳定的本地部署终端工作台。")}</p>
         <small>React 19 / Go 1.25 / xterm.js</small>
       </div>

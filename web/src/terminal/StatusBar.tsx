@@ -15,6 +15,7 @@ import EncodingSelect from './EncodingSelect'
 import { formatMemory, formatPercent, useMetrics } from '../lib/metrics'
 import { quickCommandsAPI, sendQuickCommand, subscribeQuickCommands, type QuickCommand } from '../lib/quickCommands'
 import { errorMessage } from '../lib/api'
+import { tdToast } from '../lib/toast'
 
 // 编码列表（顺序固定）
 const ENCODINGS = ['utf-8', 'gbk', 'gb18030', 'hz-gb-2312', 'big5', 'euc-jp', 'iso-2022-jp', 'shift-jis']
@@ -55,6 +56,9 @@ export default function StatusBar({ tabId, title, host, port, user, serverInfoOp
   })
   const isSsh = protocol === 'ssh'
   const { data: metrics } = useMetrics(tabId, isSsh)
+  // 批量输入/快捷命令回车后的轻提示统一走右上角提醒（见 lib/toast.tsx）。
+  // 雷点：函数名不能叫 hint —— 下面 status 的提示文案已经占用了 hint。
+  const notifyHint = (message: string) => tdToast.info(<span data-testid="status-bar-toast">{message}</span>, { id: 'status-bar-toast' })
   const [commands, setCommands] = useState<QuickCommand[]>([])
   useEffect(() => {
     let controller: AbortController | undefined
@@ -65,7 +69,7 @@ export default function StatusBar({ tabId, title, host, port, user, serverInfoOp
       setCommands([])
       quickCommandsAPI.list(current.signal).then(({ commands }) => {
         if (!current.signal.aborted) setCommands(commands)
-      }).catch((error) => { if (!current.signal.aborted) setToast(errorMessage(error)) })
+      }).catch((error) => { if (!current.signal.aborted) notifyHint(errorMessage(error)) })
     }
     load()
     const unsubscribe = subscribeQuickCommands(load)
@@ -79,15 +83,6 @@ export default function StatusBar({ tabId, title, host, port, user, serverInfoOp
   useEffect(() => {
     try { localStorage.setItem('termdeck.terminal.encoding', encoding) } catch { /* Storage may be disabled; terminal I/O remains UTF-8. */ }
   }, [encoding])
-  const [toast, setToast] = useState('')
-
-  // 批量输入/快捷命令回车后的轻提示，2s 自动消失
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(''), 2000)
-    return () => clearTimeout(timer)
-  }, [toast])
-
   const Icon = statusIcons[status]
   const info = `${host || '—'}:${port ?? '—'} · ${user || '—'}@${title || '—'}`
   const canConnect = status === 'disconnected' || status === 'error'
@@ -127,7 +122,7 @@ export default function StatusBar({ tabId, title, host, port, user, serverInfoOp
           if (event.key === 'Enter' && batchInput.trim()) {
             if (!window.confirm(t('向当前终端发送此命令？'))) return
             const sent = sendQuickCommand(batchInput, useWorkspace.getState(), tabId)
-            setToast(sent ? t("命令已发送（执行结果见终端）") : t("终端未连接，命令未发送"))
+            notifyHint(sent ? t("命令已发送（执行结果见终端）") : t("终端未连接，命令未发送"))
             if (sent) setBatchInput('')
           }
         }}
@@ -145,7 +140,7 @@ export default function StatusBar({ tabId, title, host, port, user, serverInfoOp
         onKeyDown={(event) => {
           if (event.key === 'Enter' && quickCommand.trim()) {
             const sent = sendQuickCommand(quickCommand, useWorkspace.getState(), tabId)
-            setToast(sent ? t("命令已发送（执行结果见终端）") : t("终端未连接，命令未发送"))
+            notifyHint(sent ? t("命令已发送（执行结果见终端）") : t("终端未连接，命令未发送"))
             if (sent) setQuickCommand('')
           }
         }}
@@ -177,7 +172,6 @@ export default function StatusBar({ tabId, title, host, port, user, serverInfoOp
         const sessionId = useWorkspace.getState().tabs.find(tab => tab.id === tabId)?.sessionId
         if (sessionId) window.dispatchEvent(new CustomEvent('termdeck:session-logs', { detail: { sessionId } }))
       }}>{t("日志")}</button>}
-      {toast && <span className="status-bar-toast" data-testid="status-bar-toast" role="status">{toast}</span>}
       {isSsh && <button className="status-bar-server-toggle" data-testid="status-bar-server-toggle" type="button"
         title={t("服务器信息")} aria-label={t("打开服务器信息侧栏")} aria-expanded={serverInfoOpen}
         aria-controls="server-info-panel" onClick={() => onToggleServerInfo?.()}>

@@ -345,20 +345,6 @@
 .settings-button-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--text-on-primary); }
 .settings-scope button:focus-visible, .settings-control:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
 
-.settings-notice {
-  position: fixed;
-  z-index: calc(var(--settings-z-index) + 1);
-  top: var(--settings-viewport-gap);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: var(--settings-control-inset) var(--settings-header-inset);
-  border: var(--settings-border-width) solid var(--border);
-  border-radius: var(--radius-base);
-  background: var(--bg-modal);
-  box-shadow: var(--shadow-base);
-  color: var(--text-primary);
-}
-
 @media (max-width: 700px) {
   .settings-modal { width: calc(100vw - 24px); height: calc(100dvh - 24px); }
   .settings-tabs { flex-basis: 112px; padding-left: 12px; }

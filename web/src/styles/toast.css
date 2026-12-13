@@ -1,0 +1,59 @@
+/* 右上角消息提醒（sonner）：把组件自带变量映射到本项目设计令牌，深/浅主题都跟随。 */
+/* 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。 */
+/* 雷点： */
+/*  1. sonner 运行时注入 <style>，且主题变量写在 [data-sonner-toaster][data-sonner-theme] 上（0,2,0）。 */
+/*     覆盖变量必须加 !important，覆盖样式必须把选择器抬到 0,3,0 以上，否则被它后注入的规则吃掉。 */
+/*  2. 语气色必须用令牌（--success/--danger/--warning/--primary），不要写死颜色值。 */
+/*  3. 常驻提示靠左强调边 + 「关闭」按钮区分于普通提示，别改成自动消失。 */
+[data-sonner-toaster] {
+  --normal-bg: var(--bg-modal) !important;
+  --normal-text: var(--text-primary) !important;
+  --normal-border: var(--border) !important;
+  --border-radius: var(--radius-base, 4px) !important;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+[data-sonner-toast][data-styled='true'].td-toast {
+  border-left-width: 3px;
+  border-left-style: solid;
+  border-left-color: var(--primary);
+  box-shadow: var(--shadow-base);
+  gap: 2px;
+}
+
+[data-sonner-toast][data-styled='true'].td-toast-success { border-left-color: var(--success); }
+[data-sonner-toast][data-styled='true'].td-toast-error { border-left-color: var(--danger); }
+[data-sonner-toast][data-styled='true'].td-toast-warning { border-left-color: var(--warning); }
+[data-sonner-toast][data-styled='true'].td-toast-info { border-left-color: var(--primary); }
+
+[data-sonner-toast][data-styled='true'].td-toast [data-title] { font-weight: 500; }
+[data-sonner-toast][data-styled='true'].td-toast [data-description] { color: var(--text-secondary); }
+
+/* 常驻提示：给足宽度，避免长文案被压成多行细条。 */
+[data-sonner-toast][data-styled='true'].td-toast-sticky {
+  min-width: 260px;
+  max-width: 380px;
+}
+
+/* 关闭按钮：默认样式是「反色实心块」，在深色下像一块白牌；改成低干扰描边按钮。 */
+[data-sonner-toast][data-styled='true'].td-toast-sticky [data-button] {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-base, 4px);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-sonner-toast][data-styled='true'].td-toast-sticky [data-button]:hover {
+  background: var(--bg-row-hover);
+}
+
+[data-sonner-toast][data-styled='true'].td-toast-sticky [data-button]:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: 1px;
+}

@@ -90,6 +90,22 @@ export const IconCaretRight = (p: IconProps) => (
   </Svg>
 )
 
+/** 分组文件夹：分组标题左侧的语义图标。 */
+export const IconFolder = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-10z" />
+  </Svg>
+)
+
+/** 更多操作（⋯）：分组悬浮操作里的下拉入口。 */
+export const IconMore = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+  </Svg>
+)
+
 export const IconCaretDown = (p: IconProps) => (
   <Svg {...p}>
     <path d="M6 9l6 6 6-6" />

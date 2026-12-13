@@ -4,6 +4,8 @@
 //  1. 本文件只负责布局骨架与区域装配，具体区域实现由各自文件承担（见 DELIVERY-PLAN §3 写入边界）。
 //  2. 侧栏折叠依赖 --sidebar-width 变量，改宽度必须同时改 layout.css 的 transition。
 //  3. 新增区域必须同时给 data-testid，Agent 依赖它定位。
+//  4. 「初始口令」提示走右上角常驻 toast（不自动消失，点击关闭），不要退回内联横条：
+//     横条会挤占布局高度，且与其它提醒样式分叉。
 import { useEffect, useState } from 'react'
 import TitleBar from './TitleBar'
 import TabBar from './TabBar'
@@ -15,6 +17,7 @@ import { IconMenuFold, IconMenuUnfold } from '../icons'
 import { useWorkspace } from '../sessions/store'
 import { api } from '../lib/api'
 import { ApiError, errorMessage } from '../lib/api'
+import { tdToast } from '../lib/toast'
 import { useNavigate } from 'react-router-dom'
 import { useT } from '../lib/i18n'
 
@@ -37,12 +40,18 @@ export default function AppShell() {
   const [authState, setAuthState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [authError, setAuthError] = useState('')
   const [defaultPassword, setDefaultPassword] = useState(false)
-  const [passwordNoticeClosed, setPasswordNoticeClosed] = useState(false)
   useEffect(() => {
-    const updated = () => setDefaultPassword(false)
+    const updated = () => { setDefaultPassword(false); tdToast.dismiss('initial-password') }
     window.addEventListener('termdeck:password-updated', updated)
     return () => window.removeEventListener('termdeck:password-updated', updated)
   }, [])
+  // 初始口令提示：右上角常驻，只有点击「关闭」才消失（见 lib/toast.tsx sticky）。
+  useEffect(() => {
+    if (!defaultPassword) return
+    tdToast.sticky('initial-password', <span data-testid="account-default-password-notice">{t('当前为初始口令，请尽快在设置中修改')}</span>, {
+      dismissLabel: <span data-testid="account-default-password-dismiss">{t('关闭')}</span>,
+    })
+  }, [defaultPassword, t])
   const [authAttempt, setAuthAttempt] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT)
@@ -113,10 +122,6 @@ export default function AppShell() {
         onToggleSidebar={() => setCollapsed((v) => !v)}
       />
 
-      {defaultPassword && !passwordNoticeClosed && <div role="status" data-testid="account-default-password-notice" style={{ flexShrink: 0, padding: '6px 12px', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}>
-        {t('当前为初始口令，请尽快在设置中修改')}
-        <button type="button" aria-label={t('关闭初始口令提示')} data-testid="account-default-password-dismiss" onClick={() => setPasswordNoticeClosed(true)}>{t('关闭')}</button>
-      </div>}
       <div className="multipane layout-v" data-testid="main-multipane">
         <aside
           className={`sidebar${collapsed ? ' is-collapsed' : ''}`}

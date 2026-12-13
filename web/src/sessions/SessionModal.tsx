@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import { IconClose } from '../icons'
 import BasicForm, { SshField } from './BasicForm'
 import { api, ApiError, errorMessage, safeOptions, type SessionSummary, type SessionWrite, type SessionCredential, type SessionTestPayload } from '../lib/api'
+import { tdToast } from '../lib/toast'
 import { useWorkspace } from './store'
 import '../styles/modal.css'
 
@@ -203,7 +204,6 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
   const resetTest = () => { ++testGeneration.current; testInFlight.current = false; setTesting(false); setTestResult(''); setTestError('') }
   const refreshSessions = useWorkspace((state) => state.refreshSessions)
   const openTab = useWorkspace((state) => state.openTab)
-  const [toast, setToast] = useState('')
   const dialogRef = useRef<HTMLDivElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const initialRef = useRef(initial)
@@ -219,7 +219,7 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
     clearSecrets()
     resetTest()
     setDropdown(false)
-    setToast('')
+    tdToast.dismiss('session-modal-toast')
     cancelRef.current()
   }
   useEffect(() => {
@@ -255,7 +255,7 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
     setErrors({})
     resetTest()
     setSaveError('')
-    setToast('')
+    tdToast.dismiss('session-modal-toast')
     const focusFrame = requestAnimationFrame(() => nameInputRef.current?.focus())
     const keyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); cancel(); return }
@@ -274,12 +274,6 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
     // Reinitialization is keyed only to opening; callback refs stay current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
-  useEffect(() => {
-    if (!toast) return
-    const timer = window.setTimeout(() => setToast(''), 1500)
-    return () => window.clearTimeout(timer)
-  }, [toast])
-
   useEffect(() => () => { ++testGeneration.current }, [])
 
   const update: SessionFormProps['update'] = (key, value) => {
@@ -364,12 +358,14 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
       if (connectionTarget) openTab(session)
       submitRef.current({ ...draft, secret: '', keyPassword: '', proxy: { ...draft.proxy, password: '' }, jump: draft.jump ? { ...draft.jump, password: '', privateKey: '' } : undefined, connectionTarget })
       cancelRef.current()
-      setToast(refreshError ? t("会话已保存；列表刷新失败：{error}", { error: refreshError }) : t("会话已保存"))
+      // 成功提示由调用方（顶栏/首页/侧栏）按各自语境给出，这里只补一条它们说不出来的异常信息，
+      // 否则同一动作会叠出两条一模一样的「会话已保存」。
+      if (refreshError) tdToast.warning(<span data-testid="session-modal-toast">{t("会话已保存；列表刷新失败：{error}", { error: refreshError })}</span>, { id: 'session-modal-toast' })
     } catch (error) { setSaveError(errorMessage(error)) }
     finally { savingRef.current = false; setSaving(false) }
   }
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void connect('tab') }
-  if (!open && !isMounted) return toast ? createPortal(<div className="ssh-session-toast" role="status" aria-live="polite" data-testid="session-modal-toast">{toast}</div>, document.body) : <></>
+  if (!open && !isMounted) return <></>
   const formProps = { draft, update }
 
   return createPortal(
@@ -423,7 +419,6 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
           </div>
         </form>
       </div>
-      {toast && <div className="ssh-session-toast" role="status" aria-live="polite" data-testid="session-modal-toast">{toast}</div>}
     </div>, document.body,
   )
 }

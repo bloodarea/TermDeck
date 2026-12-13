@@ -2,7 +2,7 @@
 
 文档语言：中文
 
-适用版本：**0.1.0-alpha.2**（版本常量在 `internal/api/server.go:30`）。
+适用版本：**0.1.0-alpha.3**（版本常量在 `internal/api/server.go:30`）。
 
 **本文件是 TermDeck 接口的唯一权威来源。** 其他文档若与本文冲突，以本文为准；本文只描述代码里真实存在的路由、字段与状态码，凡只能推测的语义均显式标注「（推断，未见明确实现）」。
 
@@ -146,7 +146,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | 方法 | 路径 | 用途 | 登录 | 请求要点 | 响应要点 |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/health` | 存活探测 | 否 | 无参数 | `200`，`status`/`version`/`uptimeSeconds`/`loopbackOnly` |
-| GET | `/api/version` | 版本号 | 否 | 无参数 | `200`，`{"version":"0.1.0-alpha.2"}` |
+| GET | `/api/version` | 版本号 | 否 | 无参数 | `200`，`{"version":"0.1.0-alpha.3"}` |
 | GET | `/api/auth/bootstrap` | 是否需要初始化 | 否 | 无参数 | `200`，`{"needsSetup":bool}` |
 | POST | `/api/auth/login` | 登录 | 否 | `username`、`password` | `200`，`{"user":{…}}` + 下发 Cookie |
 | GET | `/api/auth/me` | 当前用户、初始口令标记、令牌门禁状态 | 是 | 无参数 | `200`，`user`、`defaultPassword`、`tokenGate`（`true` 表示便捷模式的启动令牌门禁已启用） |
@@ -425,7 +425,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 ```json
 {
   "status": "ok",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "uptimeSeconds": 3612,
   "loopbackOnly": true
 }
@@ -442,7 +442,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 ```json
 {
-  "version": "0.1.0-alpha.2"
+  "version": "0.1.0-alpha.3"
 }
 ```
 
@@ -535,6 +535,6 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 ## 8. 变更约定
 
-- 本文随 `api.Version` 一同演进；当前对应 `0.1.0-alpha.2`。
+- 本文随 `api.Version` 一同演进；当前对应 `0.1.0-alpha.3`。
 - `code` 字段视为稳定契约，`message` 视为展示文案。
 - 新增路由必须同时更新本文与 `internal/api` 下的测试，否则视为契约缺失。

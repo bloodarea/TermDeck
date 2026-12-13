@@ -5,7 +5,6 @@
 //  2. 浏览器不支持 Electron 的窗口拖拽与控制行为，窗口三键仅为视觉复现。
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
 import AboutDialog, { ShortcutsDialog, PrivacyDialog } from '../components/AboutDialog'
 import FeedbackDialog from '../components/FeedbackDialog'
 import SessionModal from '../sessions/SessionModal'
@@ -25,6 +24,7 @@ import Logo from '../components/Logo'
 import { useTheme } from '../lib/theme'
 import { usePreferences } from '../lib/preferences'
 import { api, ApiError, errorMessage, safeOptions, type ImportResult } from '../lib/api'
+import { tdToast } from '../lib/toast'
 import BatchCommandPanel from '../panels/BatchCommandPanel'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useT } from '../lib/i18n'
@@ -96,6 +96,15 @@ export default function TitleBar(_props: TitleBarProps) {
   const [importResult, setImportResult] = useState('')
   const [importing, setImporting] = useState(false)
   const importOperation = useRef(false)
+  // 导入结果可能很长（逐项失败原因），用右上角常驻提示承载：不自动消失，必须点「关闭」。
+  useEffect(() => {
+    if (!importResult) return
+    tdToast.sticky(
+      'import-result',
+      <span data-testid="import-result" style={{ whiteSpace: 'pre-wrap' }}>{importResult}</span>,
+      { dismissLabel: <span data-testid="import-dismiss">{t('关闭')}</span> },
+    )
+  }, [importResult, t])
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null)
   const navigate = useNavigate()
   const refreshSessions = useWorkspace((state) => state.refreshSessions)
@@ -113,7 +122,8 @@ export default function TitleBar(_props: TitleBarProps) {
   }
   const importFile = async (file: File) => {
     if (importOperation.current) return
-    importOperation.current = true; setImporting(true); setImportResult('')
+    // 新一次导入要允许重新弹出结果提醒（上一次已关闭的 id 记忆必须清掉）。
+    importOperation.current = true; setImporting(true); setImportResult(''); tdToast.reset('import-result')
     try {
       if (file.size > 16 * 1024 * 1024) throw new Error('导入文件不能超过 16MB')
       const value: unknown = JSON.parse(await file.text())
@@ -230,7 +240,6 @@ export default function TitleBar(_props: TitleBarProps) {
   }, [])
   const [infoDialog, setInfoDialog] = useState<InfoDialog>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [toast, setToast] = useState<{ message: string; sequence: number } | null>(null)
   const menuRef = useRef<HTMLElement>(null)
   const focusOnOpen = useRef<'first' | 'last' | null>(null)
   const theme = useTheme((s) => s.theme)
@@ -274,13 +283,8 @@ export default function TitleBar(_props: TitleBarProps) {
     }
   }, [openMenu])
 
-  useEffect(() => {
-    if (!toast) return
-    const timeout = window.setTimeout(() => setToast(null), 2000)
-    return () => window.clearTimeout(timeout)
-  }, [toast])
-
-  const notify = (message: string) => setToast((current) => ({ message, sequence: (current?.sequence ?? 0) + 1 }))
+  // 顶栏的轻提示统一走右上角提醒（见 lib/toast.tsx），不再自绘浮层。
+  const notify = (message: string) => tdToast.info(<span data-testid="titlebar-toast">{message}</span>, { id: 'titlebar-toast' })
 
   const toggleMenu = (key: MenuKey, event?: { currentTarget?: Element | null; clientX?: number; clientY?: number }) => {
     if (key === 'session' || key === 'help') {
@@ -442,7 +446,6 @@ export default function TitleBar(_props: TitleBarProps) {
         }}
       />
       {importing && <p role="status" data-testid="import-loading">{t("导入中…")}</p>}
-      {importResult && createPortal(<div className="titlebar-toast" role="status" data-testid="import-result" style={{ maxHeight: '50vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{importResult}<button type="button" data-testid="import-dismiss" onClick={() => setImportResult('')}>{t("关闭")}</button></div>, document.body)}
       {batchOpen && <BatchCommandPanel onClose={() => setBatchOpen(false)} />}
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} origin={settingsOrigin.origin} />
       <QuickCommandPanel open={commandsOpen} onClose={() => setCommandsOpen(false)} />
@@ -452,12 +455,6 @@ export default function TitleBar(_props: TitleBarProps) {
       <ShortcutsDialog open={infoDialog === 'shortcuts'} onClose={() => setInfoDialog(null)} />
       <PrivacyDialog open={infoDialog === 'privacy'} onClose={() => setInfoDialog(null)} />
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
-      {toast && createPortal(
-        <div className="titlebar-toast" role="status" aria-live="polite" data-testid="titlebar-toast">
-          {toast.message}
-        </div>,
-        document.body,
-      )}
     </header>
   )
 }

@@ -129,6 +129,22 @@
   padding: var(--sidebar-zero);
   margin: var(--sidebar-zero) var(--sidebar-zero) var(--sidebar-space-md);
 }
+.conversation-list .conversation-group-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* 高亮挂在这一行上：右侧 ⋯ / ＋ 也算在同一个选中块里（否则按钮像是浮在行外面）。 */
+  border-radius: var(--radius-item);
+}
+.conversation-list .conversation-group-head:hover,
+.conversation-list .conversation-group-head:focus-within {
+  background: var(--bg-item-hover);
+}
+/* 行内按钮不再自带底色，避免和行高亮叠成两层。 */
+.conversation-list .conversation-group-head > .toggleBtn-wrapper:hover,
+.conversation-list .conversation-group-head > .toggleBtn-wrapper:focus-visible {
+  background: transparent;
+}
 .conversation-list .toggleBtn-wrapper {
   width: var(--sidebar-full);
   display: flex;
@@ -138,6 +154,24 @@
   border-radius: var(--radius-item);
   text-align: left;
   padding: var(--sidebar-space-xs);
+}
+.conversation-list .conversation-group-head > .toggleBtn-wrapper {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: var(--sidebar-zero);
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+/* 计数只占内容宽度：固定 36px 会把分组名挤成「实…」。 */
+.conversation-list .conversation-group-head .group-meta {
+  width: auto;
+  min-width: 14px;
+  justify-content: flex-end;
+  gap: 2px;
 }
 .conversation-list .group-name {
   min-width: var(--sidebar-zero);
@@ -157,6 +191,37 @@
   flex-shrink: 0;
 }
 .conversation-list .group-count { color: var(--text-secondary); font-size: var(--font-size-base); line-height: var(--sidebar-line-group); }
+.conversation-list .group-icon { flex-shrink: 0; color: var(--text-secondary); }
+/* 悬浮操作：默认透明，鼠标进入分组标题行或键盘聚焦时显现。
+   雷点：透明态必须保留 pointer-events:auto —— 否则 Agent 无法「先悬浮再点击」，
+   browser_click 会判 hidden/NOT_INTERACTABLE；人眼路径本来就会先悬浮，看不到透明态。 */
+.conversation-list .group-hover-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity var(--duration-base) var(--ease-base);
+}
+.conversation-list .conversation-group-head:hover .group-hover-actions,
+.conversation-list .conversation-group-head:focus-within .group-hover-actions {
+  opacity: 1;
+}
+.conversation-list .group-action {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.conversation-list .group-action:hover { background: var(--bg-row-hover); color: var(--text-primary); }
+.conversation-list .group-action:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
 .conversation-list .group-caret { transition: transform var(--duration-base) var(--ease-base); }
 /* 兼容无 meta 包裹层的行结构，始终保持计数与箭头右侧 36px 容器位置。 */
 .conversation-list .toggleBtn-wrapper > .group-count { margin-left: auto; width: var(--sidebar-line-group); }
@@ -256,6 +321,12 @@
 }
 .session-context-scope ul { list-style: none; margin: var(--sidebar-zero); padding: var(--sidebar-zero); }
 .session-context-scope li:hover { background: var(--bg-item-hover); }
+/* 分组菜单只有两项：宽度按内容收窄（180px 是会话右键菜单的规格，用在这里显得空荡）。 */
+.session-context-scope.group-menu-panel {
+  width: auto;
+  min-width: 108px;
+}
+.session-context-scope.group-menu-panel li > button { padding-right: 12px; }
 /* 菜单项尺寸：padding 8px 19px 8px 7px，图标 14px + 4px 右间距，行高 30px */
 .session-context-scope li > button {
   display: flex;
@@ -274,6 +345,8 @@
   cursor: pointer;
 }
 .session-context-scope button:disabled { color: var(--text-secondary); cursor: not-allowed; opacity: var(--sidebar-disabled-opacity); }
+/* 破坏性项（删除分组）：只染文字，hover 仍走整行底色 */
+.session-context-scope li > button.is-danger { color: var(--danger); }
 .session-context-scope .icon-right { margin-left: auto; }
 .session-context-scope .session-icon-menu { position: relative; }
 /* 颜色子菜单：宽 80px、right:-80px、bottom:0，贴主菜单右缘。
@@ -367,7 +440,6 @@
   --sidebar-tool-padding: 4px;
   --sidebar-select-padding: 3px;
   --sidebar-checkbox-size: 14px;
-  --sidebar-toast-bottom: 24px;
   --sidebar-sync-duration: 800ms;
   --sidebar-sync-turn: 360deg;
 }
@@ -397,7 +469,6 @@
 .conversation-list .session-select-item .session-type-icon { margin-left: var(--sidebar-zero); }
 .conversation-list .session-select-item .session-text { flex: 1; }
 .conversation-list .outer-wrapper { overflow-y: auto; }
-.conversation-list .session-sync-toast { position: absolute; bottom: var(--sidebar-toast-bottom); left: var(--sidebar-space-tool); right: var(--sidebar-space-tool); padding: var(--sidebar-space-icon); border: var(--sidebar-border-width) solid var(--border); border-radius: var(--radius-base); background: var(--bg-modal); color: var(--text-primary); box-shadow: var(--shadow-base); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .conversation-list .session-sync-spinning { animation: none; } }
 
 /* 尊重系统「减少动态效果」偏好：关闭浮层与折叠动画 */

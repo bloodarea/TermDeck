@@ -1,7 +1,7 @@
 # TermDeck 开发指南
 
 > **文档语言：中文**
-> 适用版本：0.1.0-alpha.2
+> 适用版本：0.1.0-alpha.3
 > 面向读者：第一次把本仓库跑起来、准备提 PR 的贡献者。命令全部来自仓库里的 `scripts/*.ps1`、`go.mod`、`web/package.json`，没有写仓库里不存在的脚本。
 
 ---
@@ -156,7 +156,7 @@ go run github.com/akavel/rsrc@v0.10.2 -ico assets/logo/termdeck.ico -o cmd/termd
 ### 3.2 `scripts/package-alpha.ps1`
 
 1. 先调用 `build.ps1`。
-2. 清空并重建 `dist/TermDeck-0.1.0-alpha.2-Windows-x64/`（版本号在脚本里硬编码），按运维使用习惯组装：
+2. 清空并重建 `dist/TermDeck-0.1.0-alpha.3-Windows-x64/`（版本号在脚本里硬编码），按运维使用习惯组装：
 
 ```text
 TermDeck-<版本>-Windows-x64├── TermDeck.exe          启动器

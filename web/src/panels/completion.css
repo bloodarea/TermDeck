@@ -2,9 +2,7 @@
  * 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
  * 仅限定在新增 testid 内，避免影响既有面板样式。 */
 [data-testid='batch-panel'] button,
-[data-testid='group-dialog'] button,
 [data-testid='backup-settings'] button,
-.completion-group-actions button,
 [data-testid='batch-open'] {
   padding: 5px 10px; margin: 3px; border: 1px solid var(--border);
   border-radius: var(--radius-base); background: var(--bg-panel);
@@ -14,7 +12,6 @@
 [data-testid='backup-settings'] button:disabled { opacity: .5; cursor: not-allowed; }
 [data-testid='batch-panel'] select,
 [data-testid='batch-panel'] textarea,
-[data-testid='group-target'],
 [data-testid='backup-mode'],
 [data-testid='settings-language'] {
   padding: 5px 8px; margin: 4px; border: 1px solid var(--border);
@@ -29,9 +26,6 @@
 [data-testid='settings-language-coverage'] { display: block; margin: 12px 24px; }
 [data-testid='backup-settings'] label { display: block; margin: 8px 0; }
 [data-testid='backup-error'], [data-testid='batch-error'], [data-testid='group-error'] { color: var(--color-error, #e66); }
-.completion-group-actions { display: flex; justify-content: flex-end; gap: 4px; padding: 0 8px 4px; }
-.completion-group-actions button { font-size: 11px; padding: 1px 5px; }
-
 /* R6 header/editor additions need explicit flow, not the original three-column save slot. */
 .quick-command-content > .quick-command-header {
   display: flex; align-items: center; justify-content: space-between;
@@ -56,4 +50,3 @@
 .quick-command-editor-footer > .quick-command-save { width: 100px; }
 .quick-command-content > [role='status'],
 .quick-command-content > .quick-command-error { margin: 0; padding: 6px 20px; flex: 0 0 auto; }
-

@@ -265,16 +265,6 @@ button.status-bar-latency:hover { color: var(--text-primary); }
   white-space: nowrap;
 }
 
-/* 回车后的轻提示 */
-.status-bar-toast {
-  flex: 0 0 auto;
-  max-width: 220px;
-  overflow: hidden;
-  color: var(--statusbar-c-connected, #22c55e);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .status-bar-server-toggle {
   display: grid;
   flex: 0 0 24px;

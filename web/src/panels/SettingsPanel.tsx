@@ -12,6 +12,7 @@ import '../styles/settings-panel.css'
 import BackupSettings from './BackupSettings'
 import { shortcutDescriptions } from '../lib/shortcuts'
 import { useT } from '../lib/i18n'
+import { tdToast } from '../lib/toast'
 import { api, errorMessage } from '../lib/api'
 
 // 设置分类：语义归类，顺序与侧栏一致；每一页都压缩到一屏内看完，避免长滚动。
@@ -202,8 +203,6 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
   // 否则打开外观设置就会把界面改回服务端旧值。
   const theme = useTheme((state) => state.theme)
   const setTheme = useTheme((state) => state.setTheme)
-  const [saveError, setSaveError] = useState('')
-  const [saveOk, setSaveOk] = useState('')
   // 设置分类：按语义拆开，让每一页都能一屏看完；搜索框按关键词跨分类检索。
   const [category, setCategory] = useState<Category>('terminal')
   // 一级分页切换：与二级页同一套「模糊推拉」——旧页 160ms 推走并模糊，
@@ -262,7 +261,6 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
   }, [open, category, passwordConfigured])
   const [query, setQuery] = useState('')
   const [settings, setSettings] = useState<Settings>({ ...defaults })
-  const [notice, setNotice] = useState('')
   const [paletteName, setPaletteName] = useState<PaletteName>(theme === 'light' ? 'light' : 'dark')
   const [colorSearch, setColorSearch] = useState('')
   const [followBackground, setFollowBackground] = useState(true)
@@ -316,7 +314,7 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
   useEffect(() => {
     if (!open) return
     let active = true
-    setSaveError(''); setSaveOk('')
+    tdToast.dismiss('settings-panel-notice')
     void usePreferences.getState().load(true).then((value) => {
       if (!active) return
       setSettings(toSettings(value)); setLanguage(value.language)
@@ -324,9 +322,14 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
     })
     return () => { active = false }
   }, [open])
+  // 读取偏好失败：store 只保留错误文案，这里转成右上角提醒（面板本身不内联报错）。
+  useEffect(() => {
+    if (!open || !loadError) return
+    tdToast.error(<span data-testid="settings-panel-notice">{t('读取设置失败：{error}', { error: loadError })}</span>, { id: 'settings-panel-notice' })
+  }, [open, loadError, t])
 
   const save = async () => {
-    setSaveError(''); setSaveOk('')
+    tdToast.dismiss('settings-panel-notice')
     try {
       // Explicit allowed-key mapping: never spread the form (lockPassword is not a preference).
       const result = await usePreferences.getState().save({
@@ -338,16 +341,10 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
       })
       setSettings(toSettings(result)); setLanguage(result.language)
       setPaletteName(palettes.find((item) => item.name === result.colorScheme)?.name ?? result.theme)
-      setSaveOk(t("设置已保存并应用（服务器确认）"))
+      tdToast.success(<span data-testid="settings-save-ok">{t("设置已保存并应用（服务器确认）")}</span>, { id: 'settings-panel-notice' })
       onClose()
-    } catch (error) { setSaveError(`保存设置失败：${error instanceof Error ? error.message : '请稍后重试'}`) }
+    } catch (error) { tdToast.error(<span data-testid="settings-save-error">{t('保存设置失败：{error}', { error: error instanceof Error ? error.message : t('请稍后重试') })}</span>, { id: 'settings-panel-notice' }) }
   }
-
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 3500)
-    return () => window.clearTimeout(timer)
-  }, [notice])
 
   const update = <K extends keyof Settings>(name: K, value: Settings[K]) => setSettings((current) => ({ ...current, [name]: value }))
   const field = (name: string, label: string, control: ReactNode) => <div className="settings-field" key={name}>
@@ -450,7 +447,7 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
                   <section className="settings-preview-card" data-testid="settings-preview-card" style={previewStyle} aria-label={t('{scheme} 配色预览', { scheme: palette.name })}>
                     <div className="settings-preview-heading">
                       <span title={palette.name}>{t("当前使用:")} <strong>{palette.name}</strong></span>
-                      <div className="settings-theme-opra"><button type="button" className="settings-add-color" aria-label={t("新增配色")} data-testid="settings-add-color" onClick={() => setNotice(t("暂不支持新增自定义配色"))}>+</button></div>
+                  <div className="settings-theme-opra"><button type="button" className="settings-add-color" aria-label={t("新增配色")} data-testid="settings-add-color" onClick={() => tdToast.info(<span data-testid="settings-panel-notice">{t("暂不支持新增自定义配色")}</span>, { id: 'settings-panel-notice' })}>+</button></div>
                     </div>
                     <div className="settings-palette-swatches" aria-label={t("配色色块")}>
                       {[...paletteKeys, ...paletteKeys].map((key, index) => <span key={`${key}-${index}`} className="settings-palette-swatch" title={`${key}: ${palette.colors[key]}`} style={{ background: `var(--palette-${key})` }} />)}
@@ -565,11 +562,6 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
           </div>
         </div>
       </div>
-    </div>}
-    {(notice || saveError || saveOk || loadError) && <div className="settings-notice" role={saveError || loadError ? 'alert' : 'status'} aria-live="polite" data-testid="settings-panel-notice">
-      {saveError ? <span data-testid="settings-save-error">{saveError}</span>
-        : saveOk ? <span data-testid="settings-save-ok">{saveOk}</span>
-        : loadError || notice}
     </div>}
   </div>, document.body)
 }

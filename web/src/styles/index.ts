@@ -2,6 +2,7 @@
 // 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 // 雷点：本文件位于 styles/ 目录内，引用同级文件必须用 './xxx.css'，不要写成 './styles/xxx.css'。
 import './tokens.css'
+import './toast.css'
 import './layout.css'
 import './titlebar.css'
 import './tabbar.css'

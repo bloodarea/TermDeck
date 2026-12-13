@@ -3,6 +3,7 @@
 // ResizeObserver + FitAddon 跟随容器；隐藏标签只 detach，关闭标签才 dispose。
 // 输入不缓存；剪贴板失败提示权限原因，主题切换不重建终端。
 import { useT } from '../lib/i18n'
+import { tdToast } from '../lib/toast'
 import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -63,7 +64,6 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
   const closeTab = useWorkspace((state) => state.closeTab)
   const toggleSplit = useWorkspace((state) => state.toggleSplit)
   const [isSearchOpen, setIsSearchOpen] = useState(false)
-  const [notice, setNotice] = useState('')
   const searchPosition = useRef(-1)
   const identityRef = useRef({ tabId: '', sessionId: '' })
   // 传输入口挂在工具栏，计数与开关来自 sftp store
@@ -177,11 +177,11 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
         searchPosition.current = line
         term.select(column, line, query.length)
         term.scrollToLine(line)
-        setNotice('')
+        tdToast.dismiss('terminal-notice')
         return
       }
     }
-    setNotice(t("未找到匹配内容"))
+    tdToast.info(<span data-testid="terminal-notice">{t("未找到匹配内容")}</span>, { id: 'terminal-notice' })
   }
   const clipboard = async (mode: 'copy' | 'paste') => {
     const term = termRef.current
@@ -189,7 +189,7 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
     try {
       if (!navigator.clipboard) throw new Error(t('当前页面不支持剪贴板，请使用 HTTPS 或 localhost'))
       if (mode === 'copy') {
-        if (!term.hasSelection()) { setNotice(t("请先选中要复制的终端文本")); return }
+        if (!term.hasSelection()) { tdToast.warning(<span data-testid="terminal-notice">{t("请先选中要复制的终端文本")}</span>, { id: 'terminal-notice' }); return }
         await navigator.clipboard.writeText(term.getSelection())
       } else {
         const text = await navigator.clipboard.readText()
@@ -197,9 +197,9 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
         if (useWorkspace.getState().connectionStates[resolvedTabId] !== 'connected') throw new Error(t('终端未连接，未发送粘贴内容'))
         term.paste(text)
       }
-      setNotice(mode === 'copy' ? t("已复制选中文本") : t("已粘贴到终端"))
+      tdToast.success(<span data-testid="terminal-notice">{mode === 'copy' ? t("已复制选中文本") : t("已粘贴到终端")}</span>, { id: 'terminal-notice' })
       term.focus()
-    } catch (error) { setNotice(t('剪贴板操作失败：{error}', { error: error instanceof Error ? error.message : t('请检查浏览器剪贴板权限') })) }
+    } catch (error) { tdToast.error(<span data-testid="terminal-notice">{t('剪贴板操作失败：{error}', { error: error instanceof Error ? error.message : t('请检查浏览器剪贴板权限') })}</span>, { id: 'terminal-notice' }) }
   }
 
   return (
@@ -269,7 +269,6 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
           </button>
         </div>
       )}
-      {notice && <div className="pane-toolbar-search-bar" role="status" data-testid="terminal-notice">{notice}</div>}
       <div className="terminal-view-wrap">
         <div className="terminal-view-content" data-testid="ssh-view" hidden={activeView !== 'ssh'}>
           <div className="terminal-host" data-testid="terminal-host" ref={hostRef} />

@@ -124,8 +124,7 @@
   outline-offset: 3px;
 }
 
-/* T-42：首页本地会话入口与提交反馈，复用双主题令牌。 */
+/* T-42：首页本地会话入口，复用双主题令牌（提交反馈已改为右上角提醒，见 lib/toast.tsx）。 */
 .quick-entry { --home-toast-gap: 12px; --home-toast-padding: 10px; --home-toast-border: 1px; }
 .quick-entry .home-action:not(:disabled) { cursor: pointer; }
 .quick-entry .home-action.ssh:not(:disabled):hover { color: var(--primary); border-color: var(--primary); background: var(--primary-bg-weak); }
-.quick-entry .home-local-toast { position: absolute; top: var(--home-toast-gap); left: 50%; transform: translateX(-50%); padding: var(--home-toast-padding); border: var(--home-toast-border) solid var(--border); border-radius: var(--radius-base); color: var(--text-primary); background: var(--bg-modal); box-shadow: var(--shadow-base); }

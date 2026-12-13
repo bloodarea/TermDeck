@@ -7,7 +7,7 @@
 #   4. 版本号只有这一处来源，改版本时同步 internal/api 的 Version 常量与 CHANGELOG。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.1.0-alpha.2'
+$version = '0.1.0-alpha.3'
 $name = "TermDeck-$version-Windows-x64"
 $stage = Join-Path $root "dist\$name"
 $zip = Join-Path $root "dist\$name.zip"

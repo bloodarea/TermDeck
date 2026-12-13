@@ -4,13 +4,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api, errorMessage, type PortForward, type PortForwardInput, type PortForwardType } from '../lib/api'
+import { IconClose } from '../icons'
 import '../styles/modal.css'
 
-export function AdvancedPanelFrame({ title, testId, onClose, children }: { title: string; testId: string; onClose: () => void; children: ReactNode }) {
+export function AdvancedPanelFrame({ title, testId, size = 'default', onClose, children }: { title: string; testId: string; size?: 'default' | 'narrow'; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    dialog.current?.querySelector<HTMLElement>('button')?.focus()
+    // 有输入框时优先聚焦输入框：X 关闭键被自动聚焦会一直挂着焦点环，看起来像「按钮被选中」。
+    const target = dialog.current?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
+      ?? dialog.current?.querySelector<HTMLElement>('button:not(:disabled)')
+    target?.focus()
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); onClose() }
       if (event.key !== 'Tab') return
@@ -24,8 +28,9 @@ export function AdvancedPanelFrame({ title, testId, onClose, children }: { title
     return () => { document.removeEventListener('keydown', key); if (previous?.isConnected) previous.focus() }
   }, [onClose])
   return createPortal(<div className="modal-mask" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
-    <div ref={dialog} className="modal session-modal" role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
-      <header className="modal-header"><h2>{title}</h2><button type="button" className="session-modal-button" data-testid={`${testId}-close`} aria-label={`关闭${title}`} onClick={onClose}>关闭</button></header>
+    <div ref={dialog} className={`modal session-modal${size === 'narrow' ? ' is-narrow' : ''}`} role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
+      {/* 右上角统一用 X 图标关闭（与新建/编辑会话弹窗一致），不再放「关闭」文字按钮。 */}
+      <header className="modal-header"><h2>{title}</h2><button type="button" className="session-modal-close" data-testid={`${testId}-close`} aria-label={`关闭${title}`} onClick={onClose}><IconClose size={16} /></button></header>
       <div className="modal-body" style={{ display: 'block', overflow: 'auto' }}>{children}</div>
     </div>
   </div>, document.body)

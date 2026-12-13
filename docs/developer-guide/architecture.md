@@ -1,7 +1,7 @@
 # TermDeck 架构概览
 
 > **文档语言：中文**
-> 适用版本：0.1.0-alpha.2（见 `internal/api/server.go` 的 `Version` 常量）
+> 适用版本：0.1.0-alpha.3（见 `internal/api/server.go` 的 `Version` 常量）
 > 读者：需要读懂或修改本仓库代码的贡献者。本文只描述当前代码里已实现的行为；标注「尚未实现」的地方是代码中确实不存在的部分。
 
 TermDeck 由两个 Go 可执行文件组成：`TermDeck.exe`（启动器，`cmd/launcher`）负责定位引擎与界面、注入路径、等待引擎退出；`core/termdeck-core.exe`（引擎，`cmd/termdeck`）提供 REST/WebSocket 接口并托管 React 单页前端。浏览器打开即用，不依赖 Electron 或本机客户端。
@@ -260,7 +260,7 @@ SftpPane 选文件
 
 ### 4.5 样式体系
 
-- `web/src/styles/index.ts` 是全局样式入口，按 `tokens → layout → 区域样式` 顺序 import（`tokens.css`、`layout.css`、`titlebar.css`、`tabbar.css`、`sidebar.css`、`home.css`、`modal.css`、`hostkey.css`）。
+- `web/src/styles/index.ts` 是全局样式入口，按 `tokens → layout → 区域样式` 顺序 import（`tokens.css`、`toast.css`、`layout.css`、`titlebar.css`、`tabbar.css`、`sidebar.css`、`home.css`、`modal.css`、`hostkey.css`）。
 - `web/src/styles/tokens.css` 定义全部设计令牌：布局尺寸（`--titlebar-height`、`--session-item-height` 等）与颜色（`--bg-*`、`--text-*`、`--primary`、`--danger`、`--border`…）。暗色是默认，`[data-theme='light']` 覆盖；新增颜色必须两套都给。
 - 区域样式各自成文件，就近 import：面板自带（`web/src/panels/SettingsPanel.css`、`completion.css`），页面级（`focus-view.css`、`pane-toolbar.css`、`server-info.css`、`sftp.css` 等）。
 - 图标全部是自绘 SVG，集中在 `web/src/icons/index.tsx`。
@@ -274,6 +274,23 @@ SftpPane 选文件
 | `web/src/lib/ws.ts` | 信封类型与 base64/UTF-8 编解码，逐类型校验 payload（`terminal.data/state/error/exit/ping/pong`），1 MiB 上限 |
 | `web/src/lib/terminalSocket.ts` | 单连接多通道客户端：重连退避、心跳、延迟统计、协议错误事件 |
 | `web/src/lib/sftp.ts` | SFTP 与本地根 REST 客户端（可注入 transport 做离线测试） |
+
+### 4.7 消息提醒（右上角 toast）
+
+界面上的状态反馈统一走 sonner，右上角浮层，不再用内联横条或页面内浮块。
+
+| 位置 | 职责 |
+| --- | --- |
+| `web/src/lib/toast.tsx` | 唯一出口 `tdToast`：`success`/`error`/`info`/`warning` 自动消失；`sticky` 常驻（`duration=Infinity`，只有点「关闭」才消失）；`dismiss`/`reset` 管理常驻提示的生命期 |
+| `web/src/App.tsx` | 全局挂一个 `<Toaster position="top-right" offset={48} theme={…}>`，放在路由之外，切页面不丢提示；`offset` 让开 40px 标题栏 |
+| `web/src/styles/toast.css` | 把 sonner 的 CSS 变量映射到设计令牌（`--bg-modal`/`--text-primary`/`--border`），并按语气加 3px 左强调边 |
+
+约定：
+
+- 组件不要自造提示条；临时反馈用 `tdToast.success/error/info`，需要用户确认才消失的用 `tdToast.sticky(id, …)`。
+- 每条提示的正文与「关闭」按钮都要带 `data-testid`（正文 `testId`、关闭 `dismissTestId`），Agent 依赖它们定位。
+- 「初始口令」与「导入结果」是常驻提示：不自动消失，点击关闭后本页不再自动弹回；`tdToast.reset(id)` 供下一次真实事件重新弹出。
+- 覆盖 sonner 样式要把选择器抬到 `[data-sonner-toast][data-styled='true'].td-toast` 以上，CSS 变量覆盖需 `!important`——它运行时注入 `<style>`，后注入的同权重规则会赢。
 
 ---
 

@@ -5,13 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { api, errorMessage, type SessionSummary } from '../lib/api'
 import { useWorkspace } from '../sessions/store'
-import { IconCaretRight, IconDesktop, IconSearch, IconSync, IconVerticalAlignMiddle } from '../icons'
+import { IconCaretRight, IconDesktop, IconMore, IconPlus, IconSearch, IconSync, IconVerticalAlignMiddle } from '../icons'
 import SessionTree from './SessionTree'
 import SessionContextMenu, { SessionLogPanel } from './SessionContextMenu'
+import GroupMenu from './GroupMenu'
 import SessionModal from './SessionModal'
 import SidebarBlankMenu, { type BlankMenuAction } from './SidebarBlankMenu'
 import { useModalOrigin } from '../lib/modalOrigin'
-import '../styles/session-notice.css'
+import { tdToast } from '../lib/toast'
 import ChildWindowModal from './ChildWindowModal'
 import '../styles/sidebar.css'
 import { AdvancedPanelFrame } from '../panels/PortForwardPanel'
@@ -26,6 +27,17 @@ export default function SessionSidebar() {
   const [serverGroups, setServerGroups] = useState<{ name: string; count: number }[]>([])
   const [groupBusy, setGroupBusy] = useState(false)
   const groupOperation = useRef(false)
+  // 目标分组候选（替代浏览器原生 datalist：原生下拉箭头在自有深色 UI 里像个异物）。
+  const groupSuggestions = useMemo(() => {
+    if (!groupAction) return []
+    return [...new Set(['默认', ...serverGroups.map(group => group.name)])]
+      .filter(name => name !== groupAction.name)
+      .slice(0, 6)
+  }, [groupAction, serverGroups])
+  // 分组标题的「⋯」下拉：记录分组与触发按钮的视口坐标（菜单由 portal 定位）。
+  const [groupMenu, setGroupMenu] = useState<{ group: string; x: number; y: number } | null>(null)
+  // 「＋ 在分组内新建会话」：把分组名预填进新建弹窗。
+  const [creatingGroup, setCreatingGroup] = useState<string | null>(null)
   const startGroupAction = (kind: 'rename' | 'delete', name: string) => {
     setGroupAction({ kind, name }); setGroupValue(kind === 'rename' ? name : '默认'); setGroupError(''); setServerGroups([])
     void api.groups.list().then(result => setServerGroups(result.groups)).catch(error => setGroupError(errorMessage(error)))
@@ -42,9 +54,24 @@ export default function SessionSidebar() {
     } catch (error) { setGroupError(errorMessage(error)) }
     finally { groupOperation.current = false; setGroupBusy(false) }
   }
-  const renderGroupActions = (group: string) => <div className="completion-group-actions" role="group" aria-label={t('{group} 分组操作', { group })} onContextMenu={event => event.stopPropagation()}>
-    <button type="button" data-testid={`group-rename-${group}`} onClick={() => startGroupAction('rename', group)}>{t('重命名')}</button>
-    <button type="button" data-testid={`group-delete-${group}`} onClick={() => startGroupAction('delete', group)}>{t('删除分组')}</button>
+  // 分组标题右侧的悬浮操作：＋ 直接在该分组内新建会话；⋯ 打开下拉（重命名 / 删除分组）。
+  const newSessionLabel = (group: string) => t('在「{group}」新建会话', { group })
+  const renderGroupActions = (group: string) => <div className="group-hover-actions" role="group" aria-label={t('{group} 分组操作', { group })} onContextMenu={event => event.stopPropagation()}>
+    {/* 顺序照参考布局：⋯ 在前，＋ 在最后（最右）。 */}
+    <button type="button" className="group-action" data-testid={`group-menu-${group}`} aria-label={t('{group} 分组操作', { group })}
+      title={t('{group} 分组操作', { group })} aria-haspopup="menu" aria-expanded={groupMenu?.group === group}
+      onClick={(event) => {
+        if (groupMenu?.group === group) { setGroupMenu(null); return }
+        const box = event.currentTarget.getBoundingClientRect()
+        // 菜单左边对齐触发按钮左边（右边只用来夹进视口，不作为对齐基准）。
+        setGroupMenu({ group, x: box.left, y: box.bottom + 4 })
+      }}>
+      <IconMore size={14} />
+    </button>
+    <button type="button" className="group-action" data-testid={`group-new-${group}`} aria-label={newSessionLabel(group)} title={newSessionLabel(group)}
+      onClick={() => setCreatingGroup(group)}>
+      <IconPlus size={14} />
+    </button>
   </div>
   const sessions = useWorkspace((state) => state.sessions)
   const sessionsLoading = useWorkspace((state) => state.sessionsLoading)
@@ -74,10 +101,6 @@ export default function SessionSidebar() {
   const collapsed = useMemo(() => new Set(collapsedGroups), [collapsedGroups])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [syncing, setSyncing] = useState(false)
-  const [toast, setToast] = useState('')
-  // 右下角通知（bottomRight，默认 1.5s）
-  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; message: string; description: string; id: number } | null>(null)
-  const noticeSeq = useRef(0)
   // 编辑弹窗：按 sessionType 分流
   const [editingSession, setEditingSession] = useState<SessionSummary | null>(null)
   // 「子窗口打开」：应用内模态框（不是浏览器新窗口）
@@ -86,10 +109,6 @@ export default function SessionSidebar() {
   const [blankMenu, setBlankMenu] = useState<{ x: number; y: number } | null>(null)
   // 模态框从「右键菜单所在位置」展开/收回
   const { origin, capture } = useModalOrigin()
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => {
-    if (toastTimer.current) clearTimeout(toastTimer.current)
-  }, [])
   const [context, setContext] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   const closeMenu = useCallback(() => setContext(null), [])
   const visibleSessions = sessions
@@ -131,12 +150,9 @@ export default function SessionSidebar() {
   const syncSessions = async () => {
     if (syncing) return
     setSyncing(true)
-    setToast('')
     try {
       await refreshSessions()
-      setToast(t('已同步 {count} 个会话', { count: useWorkspace.getState().sessions.length }))
-      if (toastTimer.current) clearTimeout(toastTimer.current)
-      toastTimer.current = setTimeout(() => setToast(''), 3000)
+      notify('success', '刷新会话', t('已同步 {count} 个会话', { count: useWorkspace.getState().sessions.length }))
     } catch (error) { notify('error', '刷新会话', errorMessage(error), 4000) }
     finally { setSyncing(false) }
   }
@@ -190,11 +206,9 @@ export default function SessionSidebar() {
     const colors: Record<string, string> = { none: '', yellow: '#fadb14', blue: '#1890ff', green: '#52c41a', orange: '#fa8c16', purple: '#722ed1', red: '#f5222d' }
     void mutate('修改颜色', () => api.sessions.patch(session.id, { color: colors[color] ?? '' }))
   }
-  // 通知：右下角，默认 1.5 秒
+  // 通知：统一走右上角 sonner（见 lib/toast.tsx）；title 是动作名，description 是结果细节。
   const notify = (type: 'success' | 'error' | 'info', message: string, description: string, duration = 1500) => {
-    const id = ++noticeSeq.current
-    setNotice({ type, message: t(message), description, id })
-    window.setTimeout(() => setNotice((current) => current?.id === id ? null : current), duration)
+    tdToast[type](<span data-testid="session-notice">{t(message)}</span>, { id: 'session-notice', description, duration })
   }
   // 编辑：按 sessionType 打开对应编辑弹窗（ssh / telnet / serial 分流）
   const editSession = (session: SessionSummary) => {
@@ -302,13 +316,31 @@ export default function SessionSidebar() {
         onRenameConfirm={confirmRename} onRenameCancel={() => setEditing(undefined)} iconColors={iconColors} reconnectStatuses={reconnectStatuses} />
         : <p className="session-empty" data-testid="session-empty" role="status">{query.trim() ? t("无匹配会话") : t("暂无会话")}</p>}
     </div>
-    {groupAction && <AdvancedPanelFrame title={groupAction.kind === 'rename' ? t("重命名分组") : t("确认删除分组")} testId="group-dialog" onClose={() => { if (!groupBusy) setGroupAction(null) }}>
-      <p>{groupAction.kind === 'delete' ? t('确认删除「{group}」分组？会话将移动到目标分组，不会删除会话。', { group: groupAction.name }) : t('重命名「{group}」分组', { group: groupAction.name })}</p>
-      <label>{groupAction.kind === 'rename' ? t("新名称") : t("移动到目标分组")}<input data-testid="group-target" list="group-target-options" disabled={groupBusy} value={groupValue} onChange={event => setGroupValue(event.target.value)} /></label>
-      <datalist id="group-target-options">{[...new Set(['默认', ...serverGroups.map(group => group.name)])].filter(name => name !== groupAction.name).map(name => <option key={name} value={name} />)}</datalist>
-      {groupError && <p role="alert" data-testid="group-error">{groupError}</p>}
-      <button type="button" data-testid="group-confirm" disabled={groupBusy} onClick={() => void changeGroup()}>{groupBusy ? t("提交中…") : t("确认")}</button>
-      <button type="button" data-testid="group-cancel" disabled={groupBusy} onClick={() => setGroupAction(null)}>{t("取消")}</button>
+    {groupAction && <AdvancedPanelFrame title={groupAction.kind === 'rename' ? t("重命名分组") : t("确认删除分组")} testId="group-dialog" size="narrow" onClose={() => { if (!groupBusy) setGroupAction(null) }}>
+      {/* 重命名：标题已说明意图，只留输入框；删除：必须写清「会话不会被删」这一关键后果。 */}
+      {groupAction.kind === 'delete' && <p className="td-dialog-note">{t('确认删除「{group}」分组？会话将移动到目标分组，不会删除会话。', { group: groupAction.name })}</p>}
+      <input
+        className="td-dialog-input"
+        data-testid="group-target"
+        aria-label={groupAction.kind === 'rename' ? t("新名称") : t("移动到目标分组")}
+        placeholder={groupAction.kind === 'delete' ? t("移动到目标分组") : t("分组名称")}
+        disabled={groupBusy}
+        spellCheck={false}
+        autoComplete="off"
+        value={groupValue}
+        onChange={event => setGroupValue(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Enter' && !groupBusy) { event.preventDefault(); void changeGroup() } }}
+      />
+      {/* 候选分组只在「删除分组」（要选移动到哪）时给；重命名就是打字，别加噪音。 */}
+      {groupAction.kind === 'delete' && groupSuggestions.length > 0 && <div className="td-dialog-suggest">
+        {groupSuggestions.map(name => <button key={name} type="button" className="td-dialog-chip" data-testid={`group-suggest-${name}`} disabled={groupBusy} onClick={() => setGroupValue(name)}>{name}</button>)}
+      </div>}
+      {groupError && <p className="td-dialog-error" role="alert" data-testid="group-error">{groupError}</p>}
+      {/* 底部按钮右对齐：取消在左、主操作在右（与「重命名工作区」等弹窗一致）。 */}
+      <div className="td-dialog-actions">
+        <button type="button" className="session-modal-button" data-testid="group-cancel" disabled={groupBusy} onClick={() => setGroupAction(null)}>{t("取消")}</button>
+        <button type="button" className="session-modal-button session-modal-button-primary" data-testid="group-confirm" disabled={groupBusy} onClick={() => void changeGroup()}>{groupBusy ? t("提交中…") : t("确认")}</button>
+      </div>
     </AdvancedPanelFrame>}
     {context && contextSession && <SessionContextMenu key={`${context.sessionId}-${context.x}-${context.y}`} session={contextSession} x={context.x} y={context.y} onClose={closeMenu}
       onEdit={editSession}
@@ -321,14 +353,11 @@ export default function SessionSidebar() {
       onClone={copySession}
       onColor={changeIcon} />}
     {logSession && <SessionLogPanel key={logSession.id} session={logSession} onClose={closeLog} />}
-    {toast && <div className="session-sync-toast" data-testid="session-sync-toast" role="status" aria-live="polite">{toast}</div>}
-    {/* 右下角通知（bottomRight） */}
-    {notice && (
-      <div className={`session-notice is-${notice.type}`} data-testid="session-notice" role="status" aria-live="polite">
-        <strong>{notice.message}</strong>
-        <span>{notice.description}</span>
-      </div>
-    )}
+    {groupMenu && <GroupMenu key={`${groupMenu.group}-${groupMenu.x}`} group={groupMenu.group}
+      anchor={{ x: groupMenu.x, y: groupMenu.y }}
+      onRename={() => startGroupAction('rename', groupMenu.group)}
+      onDelete={() => startGroupAction('delete', groupMenu.group)}
+      onClose={() => setGroupMenu(null)} />}
     {/* 编辑会话：复用创建会话的同一个模态框，只切 mode 与预填值。
         必须常驻渲染并用 open 控制：条件渲染会在关闭时立刻卸载，
         组件内部的 is-closing 淡出与延迟卸载就来不及执行。 */}
@@ -343,6 +372,18 @@ export default function SessionSidebar() {
         if (!editingSession) return
         setEditingSession(null)
         notify('success', '编辑会话', t('会话 {name} 已更新', { name: draft.name }))
+      }}
+    />
+    {/* 分组内新建：同一个弹窗的 create 模式，只把分组名预填进去。 */}
+    <SessionModal
+      open={!!creatingGroup}
+      mode="create"
+      initial={creatingGroup ? { group: creatingGroup } : undefined}
+      onCancel={() => setCreatingGroup(null)}
+      onSubmit={(draft) => {
+        if (!creatingGroup) return
+        setCreatingGroup(null)
+        notify('success', '新建会话', t('会话 {name} 已创建', { name: draft.name }))
       }}
     />
     {blankMenu && (

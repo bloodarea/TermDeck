@@ -20,7 +20,6 @@
   --titlebar-about-logo-size: 64px;
   --titlebar-dialog-heading-size: 20px;
   --titlebar-dialog-logo-radius: 6px;
-  --titlebar-toast-offset: 56px;
 }
 
 .win-component {
@@ -268,22 +267,6 @@
 .titlebar-shortcuts dt { color: var(--text-primary); }
 .titlebar-shortcuts dd { margin: 0 0 var(--titlebar-menu-padding-x); }
 .titlebar-shortcuts kbd { font-family: var(--font-mono); }
-
-.titlebar-toast {
-  position: fixed;
-  top: var(--titlebar-toast-offset);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1100;
-  max-width: calc(100% - 2 * var(--titlebar-dialog-inset));
-  padding: var(--titlebar-menu-padding-x) var(--titlebar-dialog-inset);
-  border-radius: var(--radius-base);
-  color: var(--text-primary);
-  background: var(--bg-modal);
-  box-shadow: var(--shadow-dropdown);
-  font-size: var(--font-size-base);
-  pointer-events: none;
-}
 
 /* titlebar-dropdown 淡入：轻微上移 + 淡入，避免生硬弹出 */
 @keyframes titlebar-dropdown-in {
