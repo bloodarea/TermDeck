@@ -2,6 +2,7 @@
 // 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 // ResizeObserver + FitAddon 跟随容器；隐藏标签只 detach，关闭标签才 dispose。
 // 输入不缓存；剪贴板失败提示权限原因，主题切换不重建终端。
+// data-term-* 只写容器 DOM 属性（滚动位置/缓冲区行数/连接代次），不进 React 状态。
 import { useT } from '../lib/i18n'
 import { tdToast } from '../lib/toast'
 import { useEffect, useRef, useState } from 'react'
@@ -12,7 +13,8 @@ import { bindTerminalPreferences } from '../lib/terminalPrefs'
 import { useWorkspace } from '../sessions/store'
 import { terminalSocket } from '../lib/terminalSocket'
 import type { TerminalPayload } from '../lib/ws'
-import { clearTerminalInput, showConnectionFailure } from './terminalFeedback'
+import { clearTerminalInput, reconnectSeparatorLine, showConnectionFailure } from './terminalFeedback'
+import { bindTerminalStateAttrs } from './terminalStateAttrs'
 import StatusBar from './StatusBar'
 import { useSftpStore } from '../sftp/sftpStore'
 import ViewTabs from './ViewTabs'
@@ -45,7 +47,14 @@ function readTerminalColors() {
 
 // AppShell mounts only visible panes. Keep the live xterm DOM and subscriptions by tab,
 // detach on view unmount, dispose only when that workspace tab really closes.
-interface CachedTerminal { term: Terminal; fit: FitAddon; element: HTMLDivElement; unsubscribe: () => void }
+interface CachedTerminal {
+  term: Terminal
+  fit: FitAddon
+  element: HTMLDivElement
+  unsubscribe: () => void
+  /** 重挂载时刷新 data-term-*，保证属性与当前缓冲区一致 */
+  syncState: () => void
+}
 const terminals = new Map<string, CachedTerminal>()
 useWorkspace.subscribe((state, previous) => {
   for (const tab of previous.tabs) {
@@ -101,34 +110,65 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
       element.style.width = '100%'; element.style.height = '100%'
       host.appendChild(element)
       term.open(element)
+      // 连接代次：首个连接为 1；断开或失败后重新连上 +1，并补一行本地分隔线，
+      // 让「上一次连接留下的提示」与本次输出在屏幕上可区分。
+      const connection = { generation: 1, connected: false, established: false, failed: false }
+      const stateAttrs = bindTerminalStateAttrs(term, element, () => connection.generation)
       const input = term.onData((data) => { useWorkspace.getState().sendInput(channelId, data) })
       const unsubscribe = terminalSocket.subscribe((event) => {
         if (event.type === 'connection-failed' && event.tabIds.includes(channelId)) {
+          connection.connected = false; connection.failed = true
           showConnectionFailure(term, { message: event.message })
           return
         }
         if (event.type === 'disconnected' && event.tabIds.includes(channelId)) {
+          connection.connected = false
           term.options.disableStdin = true
           clearTerminalInput(term)
           return
         }
         if (event.type !== 'message' || event.message.channelId !== channelId) return
         const payload = event.message.payload as TerminalPayload
+        // input_busy 只表示本次击键被另一个客户端占用：只弹提示，不写终端内容、不动 stdin。
+        if (event.message.type === 'terminal.input_busy') {
+          tdToast.info(<span data-testid="terminal-input-busy">{t('当前终端正在输入，请稍后重试')}</span>, { id: 'terminal-input-busy' })
+          return
+        }
         if (event.message.type === 'terminal.data' && event.data) term.write(event.data)
         if (event.message.type === 'terminal.state') {
-          term.options.disableStdin = payload.state !== 'connected'
+          const connected = payload.state === 'connected'
+          if (connected && !connection.connected && (connection.established || connection.failed)) {
+            connection.generation += 1
+            term.writeln(`\x1b[0m\r\n${reconnectSeparatorLine()}`)
+            stateAttrs.sync()
+          }
+          if (connected) { connection.established = true; connection.failed = false }
+          connection.connected = connected
+          term.options.disableStdin = !connected
           clearTerminalInput(term)
         }
         if (event.message.type === 'terminal.exit') {
+          connection.connected = false
           term.options.disableStdin = true
           clearTerminalInput(term)
           term.writeln(`\r\n[${t('终端已退出：{code}，{reason}', { code: String(payload.code ?? ''), reason: String(payload.reason ?? '') })}]`)
         }
-        if (event.message.type === 'terminal.error') showConnectionFailure(term, payload)
+        if (event.message.type === 'terminal.error') {
+          connection.connected = false; connection.failed = true
+          showConnectionFailure(term, payload)
+        }
       })
-      cached = { term, fit, element, unsubscribe: () => { input.dispose(); unsubscribe() } }
+      cached = {
+        term, fit, element,
+        unsubscribe: () => { input.dispose(); stateAttrs.dispose(); unsubscribe() },
+        syncState: stateAttrs.sync,
+      }
       terminals.set(channelId, cached)
-    } else host.appendChild(cached.element)
+    } else {
+      host.appendChild(cached.element)
+      // 重新挂载的终端沿用旧缓冲区，属性按当前状态重算一次。
+      cached.syncState()
+    }
     const { term, fit } = cached
     termRef.current = term
     const fitVisible = () => {

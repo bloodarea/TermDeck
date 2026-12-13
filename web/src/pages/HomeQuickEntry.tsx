@@ -37,7 +37,7 @@ export default function HomeQuickEntry(_props: HomeQuickEntryProps): JSX.Element
         <button
           className="home-action local"
           type="button"
-          data-testid="home-action-ssh"
+          data-testid="home-create-ssh"
           onClick={() => setModalOpen(true)}
         >
           创建SSH会话
@@ -45,7 +45,7 @@ export default function HomeQuickEntry(_props: HomeQuickEntryProps): JSX.Element
         <button
           className="home-action ssh"
           type="button"
-          data-testid="home-action-local"
+          data-testid="home-create-local"
           onClick={() => {
             // 无弹窗：直接创建本地终端并入标签
             openTab({

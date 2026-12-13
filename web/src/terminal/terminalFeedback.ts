@@ -22,3 +22,13 @@ export function showConnectionFailure(term: FeedbackTerminal, payload: { code?: 
   // Reset attributes, move to a fresh line and erase it before writing diagnostic text.
   term.writeln(`\x1b[0m\r\n\x1b[2K${connectionFailureLine(payload)}`)
 }
+
+/**
+ * 重连成功的本地分隔行：只进本机屏幕，不回传远端，
+ * 用来把「上一次连接留下的失败提示」和本次连接的输出分开。
+ */
+export function reconnectSeparatorLine(now: Date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+  return `—— ${t('已重新连接 {time}', { time })} ——`
+}

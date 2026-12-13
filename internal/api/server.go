@@ -28,7 +28,7 @@ import (
 	"termdeck/internal/vault"
 )
 
-const Version = "0.1.1-alpha.2"
+const Version = "0.1.1-alpha.3"
 
 type Server struct {
 	cfg         config.Config
@@ -70,6 +70,13 @@ type Server struct {
 	// exitCh 在「应用更新」需要重启时关闭，main 侧与退出信号一起 select；exitOnce 保证只关一次。
 	exitCh   chan struct{}
 	exitOnce sync.Once
+
+	// inputGate 保证「单终端单输入源」：别的 WS 客户端刚输入过时拒绝本次输入。
+	inputGate *inputGate
+	// inputAudits 是终端输入审计的异步队列，写库失败只记 warn，不反压终端 I/O。
+	inputAudits *inputAuditor
+	// termFactory 仅用于测试注入假通道；生产路径为 nil，走真实传输工厂。
+	termFactory terminal.Factory
 }
 
 func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store.Store, log *slog.Logger) *Server {
@@ -78,6 +85,10 @@ func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{cfg: cfg, sessions: repo, auth: a, st: st, log: log, started: time.Now(), loginLimits: newLoginLimiter(), hub: sshhub.New(repo, st), quick: quickcmd.New(st), ctx: ctx, cancel: cancel, launchToken: newLaunchToken(), updateFeed: cfg.UpdateFeed, launcherVersion: strings.TrimSpace(os.Getenv("TERMDECK_LAUNCHER_VERSION")), updateRoot: updateRootFor(cfg.DBPath), updateCheckCache: newUpdateCheckCache(updateCheckTTL), exitCh: make(chan struct{})}
+	s.inputGate = newInputGate()
+	if st != nil {
+		s.inputAudits = newInputAuditor(st, log)
+	}
 	s.forwards = sshhub.NewForwards(s.hub, func(f sshhub.Forward) {
 		_ = st.Audit(context.Background(), store.Audit{Actor: "system", Role: "system", Action: forwardAuditAction("closed", f.Type), Target: f.SessionID, Detail: map[string]any{"id": f.ID}})
 	})

@@ -15,12 +15,16 @@ import (
 	"github.com/gorilla/websocket"
 	"termdeck/internal/auth"
 	sshhub "termdeck/internal/ssh"
+	"termdeck/internal/store"
 	"termdeck/internal/terminal"
 	"termdeck/internal/transfer"
 )
 
 func (s *Server) Close() error {
 	s.cancel()
+	if s.inputAudits != nil {
+		s.inputAudits.close()
+	}
 	s.forwards.Close()
 	if s.files.transfers != nil {
 		s.files.transfers.Close()
@@ -58,7 +62,20 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	shutdown := context.AfterFunc(s.ctx, stop)
 	defer shutdown()
 	send := make(chan []byte, 64)
+	clientID := store.ID()
+	trace := newTerminalTrace(s, p)
 	emit := func(m terminal.Envelope) {
+		if m.Type == terminal.TypeData && m.ChannelID != "" {
+			var payload struct {
+				Data string `json:"data"`
+			}
+			if json.Unmarshal(m.Payload, &payload) == nil {
+				if raw, e := base64.StdEncoding.DecodeString(payload.Data); e == nil {
+					// 输出只用于识别口令提示，不保存、不记录。
+					trace.observeOutput(m.ChannelID, raw)
+				}
+			}
+		}
 		raw, e := terminal.Encode(m)
 		if e != nil {
 			stop()
@@ -90,7 +107,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		emit(terminal.Message("transfer.progress", t.SessionID, "", t))
 	})
 	defer unsubscribe()
-	manager := terminal.NewManagerWithFactory(ctx, s.advancedFactory(terminal.ProtocolFactory(s.sessions, terminal.SSHFactory(s.hub))), emit)
+	factory := s.advancedFactory(terminal.ProtocolFactory(s.sessions, terminal.SSHFactory(s.hub)))
+	if s.termFactory != nil {
+		factory = s.termFactory
+	}
+	manager := terminal.NewManagerWithFactory(ctx, factory, emit)
 	defer manager.CloseAll()
 	s.termMu.Lock()
 	if s.terminals == nil {
@@ -176,7 +197,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			if e = manager.Open(m.SessionID, m.ChannelID, payload.Cols, payload.Rows); e != nil {
 				fail(e)
+				continue
 			}
+			trace.openChannel(m.ChannelID, m.SessionID)
 		case terminal.TypeData:
 			var payload struct {
 				Data string `json:"data"`
@@ -190,12 +213,21 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 				fail(terminal.ErrInvalid)
 				continue
 			}
+			if len(data) > 0 {
+				sessionID := trace.sessionOf(m.ChannelID, m.SessionID)
+				if !s.inputGate.allow(sessionID, clientID) {
+					emit(inputBusyEvent(sessionID, m.ChannelID))
+					continue
+				}
+			}
 			if e = manager.Write(m.ChannelID, data); e != nil {
 				if e == terminal.ErrBackpressure {
 					return
 				}
 				fail(e)
+				continue
 			}
+			trace.acceptInput(m.ChannelID, data)
 		case terminal.TypeResize:
 			var payload struct {
 				Cols int `json:"cols"`
@@ -211,7 +243,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		case terminal.TypeClose:
 			if e = manager.Close(m.ChannelID); e != nil {
 				fail(e)
+				continue
 			}
+			trace.closeChannel(m.ChannelID)
 		case terminal.TypePing:
 			var payload struct {
 				T float64 `json:"t"`
