@@ -29,6 +29,13 @@
 | [配置参考](reference/configuration.md) | 环境变量、数据目录文件、端口与监听、反向代理注意点、首次初始化 |
 | [兼容性](reference/compatibility.md) | 平台支持矩阵、协议能力、高级连接现状、浏览器要求、已知限制 |
 
+## 版本与发布
+
+| 入口 | 内容 |
+| --- | --- |
+| [发布版本](https://github.com/bloodarea/TermDeck/releases) | 各版本的发布说明与 Windows x64 可执行包下载 |
+| [更新日志](../CHANGELOG.md) | 面向使用者的版本变更记录，版本号与 `/api/version` 返回一致 |
+
 ## 图片素材
 
 | 位置 | 内容 |

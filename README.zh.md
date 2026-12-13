@@ -1,18 +1,27 @@
-![TermDeck —— 在浏览器里运行的 SSH 工作台](docs/assets/readme-banner.png)
+<p align="center">
+  <img src="docs/assets/readme-banner.png" alt="TermDeck —— 在浏览器里运行的 SSH 工作台" width="100%">
+</p>
 
-# TermDeck
+<h1 align="center">TermDeck</h1>
+<p align="center">在一个浏览器标签里管理服务器：终端、文件管理、主机状态，都在同一处。</p>
+<p align="center"><a href="README.md">English</a></p>
 
-在一个浏览器标签里管理服务器：终端、文件管理、主机状态，都在同一处。
-
-[English](README.md)
-
-Go 1.27 · React 19 · TypeScript 5.9 · SQLite（嵌入式）· MIT 许可证 · 0.1.0-alpha.2
+<p align="center">
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.27"></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.9"></a>
+  <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8"></a>
+  <a href="https://sqlite.org/"><img src="https://img.shields.io/badge/SQLite-3-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite 3"></a>
+  <a href="docs/reference/compatibility.md"><img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=flat-square&logo=windows&logoColor=white" alt="平台：Windows x64"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/bloodarea/TermDeck?style=flat-square" alt="许可证"></a>
+  <a href="https://github.com/bloodarea/TermDeck/releases"><img src="https://img.shields.io/github/v/release/bloodarea/TermDeck?style=flat-square&include_prereleases" alt="最新版本"></a>
+</p>
 
 ## 这是什么
 
 TermDeck 是给运维人员自建的 SSH 工作台。一个小程序跑在你自己的 Windows 机器上，只监听 `127.0.0.1`，把整套界面交给浏览器。终端、双栏文件管理、主机状态、按环境分组的会话和快捷命令，都装在同一个页面里。
 
-被管理的服务器上什么都不用装：所有功能都走一条普通的 SSH 连接，没有 Agent、没有额外端口、没有额外账号。客户端只是一个浏览器，所以换一台能访问到它的电脑，登录后就是同一个工作台。
+被管理的服务器上什么都不用装：所有功能都走一条普通的 SSH 连接，不装额外服务、不开额外端口、不要额外账号。客户端只是一个浏览器，所以换一台能访问到它的电脑，登录后就是同一个工作台。
 
 如果你手上有一批 Linux 机器、NAS、交换机和串口设备，又厌倦了在终端工具、SFTP 程序和一堆主机记录之间来回切换，这个工具就是为此准备的。
 
@@ -60,7 +69,7 @@ TermDeck 把这些收在一个登录后面：会话可分组可搜索，凭据�
 ![双栏 SFTP 文件管理：左栏本地目录，右栏远程服务器](docs/assets/screenshots/sftp.png)
 *SFTP 复用已经建立的连接，不需要再登录一次。*
 
-**不需要 Agent 的主机状态**
+**主机状态取自同一条连接**
 
 - CPU、内存、磁盘、网络速率和运行时长，全部通过 SSH 会话采集。
 - Linux 主机读 `/proc`，Windows 主机走本机系统接口。
@@ -95,7 +104,7 @@ TermDeck 把这些收在一个登录后面：会话可分组可搜索，凭据�
 
 - 深色与浅色两套主题，布局完全一致。
 - 中英文界面可在设置中切换。
-- 控件有稳定结构和清晰文字标签，浏览器自动化工具可以操作和人一样的界面。
+- 两套主题共用同一套布局，控件文字标签清晰，状态栏明确显示连接中、已连接、已断开、传输中，不用靠图标猜。
 
 ![新建 SSH 会话表单，含认证方式与转发选项](docs/assets/screenshots/session-form.png)
 
@@ -155,7 +164,7 @@ TermDeck-<版本>-Windows-x64\
 - [安装部署](docs/user-guide/installation.md) · [使用指南](docs/user-guide/usage.md) · [常见问题与排查](docs/user-guide/faq.md)
 - [系统架构](docs/developer-guide/architecture.md) · [开发环境与构建](docs/developer-guide/development.md)
 - [HTTP 接口](docs/reference/http-api.md) · [配置参考](docs/reference/configuration.md) · [兼容性](docs/reference/compatibility.md)
-- [更新日志](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md)
+- [发布版本](https://github.com/bloodarea/TermDeck/releases) · [更新日志](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md)
 
 ## 当前状态
 

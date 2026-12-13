@@ -1,4 +1,4 @@
-# TermDeck alpha 打包脚本（Windows PowerShell）
+﻿# TermDeck alpha 打包脚本（Windows PowerShell）
 # 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 # 雷点：
 #   1. 目录结构按运维的使用习惯组织：双击 TermDeck.exe 即启动并自动开浏览器，包内不放 ps1/cmd 脚本。

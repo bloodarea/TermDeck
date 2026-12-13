@@ -1,18 +1,27 @@
-![TermDeck — an SSH workspace that runs in your browser](docs/assets/readme-banner.png)
+<p align="center">
+  <img src="docs/assets/readme-banner.png" alt="TermDeck — an SSH workspace that runs in your browser" width="100%">
+</p>
 
-# TermDeck
+<h1 align="center">TermDeck</h1>
+<p align="center">Run your servers from a browser tab — terminal, file manager and host health in one place.</p>
+<p align="center"><a href="README.zh.md">中文</a></p>
 
-Run your servers from a browser tab — terminal, file manager and host health in one place.
-
-[中文文档](README.zh.md)
-
-Go 1.27 · React 19 · TypeScript 5.9 · SQLite (embedded) · MIT License · 0.1.0-alpha.2
+<p align="center">
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.27"></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.9"></a>
+  <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8"></a>
+  <a href="https://sqlite.org/"><img src="https://img.shields.io/badge/SQLite-3-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite 3"></a>
+  <a href="docs/reference/compatibility.md"><img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Platform: Windows x64"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/bloodarea/TermDeck?style=flat-square" alt="License"></a>
+  <a href="https://github.com/bloodarea/TermDeck/releases"><img src="https://img.shields.io/github/v/release/bloodarea/TermDeck?style=flat-square&include_prereleases" alt="Latest release"></a>
+</p>
 
 ## What Is This?
 
 TermDeck is a self-hosted SSH workspace for people who look after servers. One small program runs on your own Windows machine, listens only on `127.0.0.1`, and serves the whole interface to your browser. Terminals, a two-pane file manager, host health, saved session groups and quick commands all live in one tab.
 
-There is nothing to install on the servers you manage — every feature works over a normal SSH connection, with no agent, no extra port and no extra account. Because the client is just a browser, the same workspace is one click away on any machine that can reach it.
+There is nothing to install on the servers you manage — every feature works over a normal SSH connection: no extra service, no extra port and no extra account. Because the client is just a browser, the same workspace is one click away on any machine that can reach it.
 
 It is a good fit if you keep a list of Linux boxes, NAS units, switches and serial consoles, and you are tired of juggling a terminal client, a separate SFTP program and a pile of host notes.
 
@@ -60,7 +69,7 @@ TermDeck puts those pieces behind one login: sessions are grouped and searchable
 ![Two-pane SFTP file manager: local folder on the left, remote server on the right](docs/assets/screenshots/sftp.png)
 *SFTP opens as a second tab of the connection you already have — no second login.*
 
-**Host health without an agent**
+**Host health from the same connection**
 
 - CPU, memory, disk, network rate and uptime, collected over the SSH session itself.
 - Linux hosts are read from `/proc`; Windows hosts are sampled with native calls.
@@ -95,7 +104,7 @@ TermDeck puts those pieces behind one login: sessions are grouped and searchable
 
 - Dark and light themes, both following the same layout.
 - Chinese and English interface, switchable in settings.
-- Stable layout and readable control labels, so browser automation tools can drive the same screens a person uses.
+- One layout for every theme, readable control labels, and explicit connection states in the status bar (connecting, connected, disconnected, transferring) instead of icons you have to interpret.
 
 ![New SSH session form with authentication and forwarding options](docs/assets/screenshots/session-form.png)
 
@@ -155,7 +164,7 @@ Keep `data\` out of source control: it holds the vault key and the session datab
 - [Installation](docs/user-guide/installation.md) · [Using TermDeck](docs/user-guide/usage.md) · [FAQ and troubleshooting](docs/user-guide/faq.md)
 - [Architecture](docs/developer-guide/architecture.md) · [Development setup](docs/developer-guide/development.md)
 - [HTTP API](docs/reference/http-api.md) · [Configuration](docs/reference/configuration.md) · [Compatibility](docs/reference/compatibility.md)
-- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+- [Releases](https://github.com/bloodarea/TermDeck/releases) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 Detailed documents are written in Chinese; the README is the English entry point.
 
