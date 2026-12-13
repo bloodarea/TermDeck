@@ -184,6 +184,8 @@ func fileExists(p string) bool {
 // announce 打印面向使用者的就绪信息，并按需自动打开浏览器。
 //
 // 雷点：TERMDECK_NO_BROWSER 必须能关掉自动打开——开发期反复重启时浏览器会一直弹。
+// 雷点：静态根下没有 index.html（前端未构建，例如直接用 bin\ 或临时目录开发）时也不能自动打开，
+// 否则每次重启都弹一个「前端尚未构建」的兜底页；此时只提示并保留访问地址供手动打开。
 func announce(cfg config.Config, srv *api.Server, log *slog.Logger) {
 	url := srv.LaunchURL()
 	fmt.Println()
@@ -197,12 +199,36 @@ func announce(cfg config.Config, srv *api.Server, log *slog.Logger) {
 	fmt.Println("  关闭此窗口即停止服务（已连接的远端会话会断开）")
 	fmt.Println("  数据目录：" + filepath.Dir(cfg.DBPath))
 	fmt.Println()
-	if os.Getenv("TERMDECK_NO_BROWSER") != "" {
+	noBrowser := os.Getenv("TERMDECK_NO_BROWSER") != ""
+	open, reason := shouldAutoOpenBrowser(noBrowser, cfg.WebDist)
+	if !open {
+		// 用户显式关掉浏览器时保持安静；只有「前端没构建」才提示一句，说明为什么没弹。
+		if !noBrowser {
+			fmt.Println("  " + reason + "；后端仍在 " + url + " 提供服务，需要界面时手动打开上面的地址")
+		}
 		return
 	}
 	if err := openBrowser(url); err != nil {
 		log.Warn("自动打开浏览器失败，请手动访问上面的地址", "err", err)
 	}
+}
+
+// shouldAutoOpenBrowser 判断启动后是否自动打开浏览器，并给出不打开时的原因说明。
+//
+// 两个条件取「或」：显式设置 TERMDECK_NO_BROWSER，或静态根下没有 index.html（前端未构建）。
+// webRoot 为空、路径不存在、index.html 是目录都按「前端未构建」处理，绝不 panic。
+func shouldAutoOpenBrowser(noBrowser bool, webRoot string) (open bool, reason string) {
+	if noBrowser {
+		return false, "已设置 TERMDECK_NO_BROWSER，按配置跳过自动打开浏览器"
+	}
+	if webRoot == "" {
+		return false, "前端构建目录未配置（WebDist 为空），已跳过自动打开浏览器"
+	}
+	index := filepath.Join(webRoot, "index.html")
+	if !fileExists(index) {
+		return false, fmt.Sprintf("未找到前端构建产物（%s），已跳过自动打开浏览器", index)
+	}
+	return true, ""
 }
 
 // fatal 打印启动失败原因后退出；双击启动时窗口不会立刻消失，便于看清原因。
