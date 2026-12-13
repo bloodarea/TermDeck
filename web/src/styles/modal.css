@@ -402,6 +402,10 @@
   background: transparent;
 }
 
+/* 丢弃草稿确认：叠在会话弹窗之上；遮罩点击与 Escape 都走「保留草稿」，绝不误丢。 */
+.session-draft-discard-mask { --modal-z-index: 1200; }
+.session-draft-discard .td-dialog-note { margin-bottom: 0; }
+
 /* SSH-only layout; keep the shared mask / starting-style / is-closing contract above. */
 .ssh-session-modal {
   --session-modal-width: 750px;

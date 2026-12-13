@@ -17,3 +17,11 @@
 .session-test-result,
 .session-test-feedback { margin: 8px 0; overflow-wrap: anywhere; font-size: var(--font-size-sm); line-height: 1.5; }
 .session-test-result { color: var(--success); }
+/* 「测试连接」的主机密钥挑战操作区：与 HostKeyDialog 同一套令牌，绝不自动信任。 */
+.session-test-challenge { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 12px; border: 1px solid var(--border-split); border-radius: var(--radius-base); background: var(--bg-panel); }
+.session-test-challenge p { margin: 0; font-size: var(--font-size-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.session-test-challenge-message { color: var(--text-primary); }
+.session-test-challenge-warning { color: var(--danger); }
+.session-test-challenge-hint,
+.session-test-challenge-target { color: var(--text-secondary); }
+.session-test-challenge-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }

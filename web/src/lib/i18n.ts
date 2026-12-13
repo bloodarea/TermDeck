@@ -589,7 +589,17 @@ export const dictionary: Record<string, Record<Language, string>> = {
   "上次更新失败，已回滚到原版本：{reason}": {"zh-CN":"上次更新失败，已回滚到原版本：{reason}","en-US":"The last update failed and was rolled back to the previous version: {reason}"},
   "错误详情：{error}": {"zh-CN":"错误详情：{error}","en-US":"Error detail: {error}"},
   "上次更新正在重启时中断，如仍在使用旧版本请重试": {"zh-CN":"上次更新正在重启时中断，如仍在使用旧版本请重试","en-US":"The last update was interrupted while restarting. If you are still on the old version, try again"},
-  "上次已下载并校验完成，本次无需重新下载。": {"zh-CN":"上次已下载并校验完成，本次无需重新下载。","en-US":"The update was already downloaded and verified; there is no need to download it again."}
+  "上次已下载并校验完成，本次无需重新下载。": {"zh-CN":"上次已下载并校验完成，本次无需重新下载。","en-US":"The update was already downloaded and verified; there is no need to download it again."},
+  // 「测试连接」遇到主机密钥挑战时的操作区文案；按钮与提示复用既有键，不重复定义。
+  "该主机尚未受信任，确认指纹后再连接": {"zh-CN":"该主机尚未受信任，确认指纹后再连接","en-US":"This host is not yet trusted. Verify the fingerprint before connecting"},
+  "我已确认变更，重新连接": {"zh-CN":"我已确认变更，重新连接","en-US":"I have confirmed the change; reconnect"},
+  // 主机密钥变化的操作区只给下一步动作：变化原因已由红字行说明，避免整句重复。
+  "确认密钥更换后重新连接": {"zh-CN":"确认密钥更换后重新连接","en-US":"Reconnect after confirming the key change"},
+  // 创建会话的草稿保留与丢弃确认；密码类字段永不进快照。
+  "丢弃草稿？": {"zh-CN":"丢弃草稿？","en-US":"Discard the draft?"},
+  "关闭后草稿只保留在本次运行内，密码类内容不会被保留。": {"zh-CN":"关闭后草稿只保留在本次运行内，密码类内容不会被保留。","en-US":"The draft is kept only for this run, and password fields are never kept."},
+  "丢弃": {"zh-CN":"丢弃","en-US":"Discard"},
+  "保留草稿": {"zh-CN":"保留草稿","en-US":"Keep draft"}
 }
 
 export type TranslationParams = Record<string, string | number>

@@ -1,6 +1,7 @@
 // 会话编辑/创建：SSH 五子表单与协议专用字段，凭证仅驻留组件内存。
 // 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 // 雷点：退出动画保留 portal；关闭、提交或切换认证方式时清除凭证，不写入 Web Storage。
+// 草稿快照只放模块级单槽内存（刷新/重启即清空），密码类字段永不进快照，创建成功即清空。
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, JSX } from 'react'
@@ -70,6 +71,15 @@ export interface SessionFormProps {
   draft: SessionDraft
   update: <K extends keyof SessionDraft>(key: K, value: SessionDraft[K]) => void
 }
+/** 「测试连接」命中的主机密钥挑战；仅承载展示信息，绝不代表已信任。 */
+export interface TestChallenge {
+  code: 'hostkey_unknown' | 'hostkey_changed'
+  host: string
+  port: number
+  keyType: string
+  fingerprint: string
+}
+const isHostKeyChallenge = (code: string): code is TestChallenge['code'] => code === 'hostkey_unknown' || code === 'hostkey_changed'
 type Tab = 'basic' | 'proxy' | 'forward' | 'preset' | 'logger' | 'advanced'
 const tabs: { id: Tab; label: string }[] = [
   { id: 'basic', label: '基础配置' }, { id: 'proxy', label: '代理' },
@@ -118,6 +128,66 @@ function makeDraft(initial?: SessionModalProps['initial']): SessionDraft {
     forwards, presetScript: text(options.loginScript, text(options.presetScript)), loggerType: options.logTranscript === true || log.type === 'logger' ? 'logger' : 'noLogger', loggerWay: log.way === 'append' ? 'append' : 'cover',
     loggerName: text(log.name), loggerPath: text(log.path), loggerSize: text(log.size, '1000'), loggerFormat: text(log.format, '[%Y-%m-%d %H:%M:%S] %v'),
   }
+}
+
+/**
+ * 创建会话的草稿只在本次运行的内存里留一个槽位：刷新或重启即清空，绝不写 Web Storage。
+ * 密码类字段（secret / keyPassword / proxy.password / jump.password / jump.privateKey）永不进快照。
+ */
+let draftCache: SessionDraft | null = null
+
+/**
+ * 生成可进缓存的草稿副本：字段逐个显式挑出，密码类字段一律写空，
+ * 因此槽位里不存在任何密码副本；恢复时同样走一遍，组件状态不与缓存共享引用。
+ */
+function draftSnapshot(source: SessionDraft): SessionDraft {
+  return {
+    name: source.name, host: source.host, port: source.port, user: source.user, authType: source.authType,
+    secret: '', keyPassword: '', group: source.group, remark: source.remark, encoding: source.encoding,
+    x11: source.x11, protocol: source.protocol, savedSession: source.savedSession, savedPassword: source.savedPassword,
+    proxy: { enabled: source.proxy.enabled, host: source.proxy.host, port: source.proxy.port, type: source.proxy.type, user: source.proxy.user, password: '' },
+    jump: source.jump ? { host: source.jump.host, port: source.jump.port, username: source.jump.username, password: '', privateKey: '' } : undefined,
+    advancedEdited: source.advancedEdited, loginScriptDelayMs: source.loginScriptDelayMs, logTranscript: source.logTranscript,
+    forwards: source.forwards.map(rule => ({ ...rule })),
+    presetScript: source.presetScript, loggerType: source.loggerType, loggerWay: source.loggerWay, loggerName: source.loggerName,
+    loggerPath: source.loggerPath, loggerSize: source.loggerSize, loggerFormat: source.loggerFormat,
+    sessionProtocol: source.sessionProtocol, serialPort: source.serialPort, baud: source.baud,
+  }
+}
+
+/** 草稿是否还值得挽留：只有等同于「什么都没填」时才返回 false。 */
+function hasDraftContent(draft: SessionDraft): boolean {
+  return Boolean(
+    draft.name.trim() || draft.host.trim() || draft.user.trim() || draft.group.trim() || draft.remark.trim()
+    || draft.port !== 22
+    // 高级开关任一开启即算有内容，免得用户只调了开关就被静默丢弃。
+    || draft.x11 || draft.logTranscript || draft.proxy.enabled
+    || draft.jump?.host.trim() || draft.jump?.username.trim()
+    || draft.presetScript.trim(),
+  )
+}
+
+/** 关闭时是否需要确认：字段有内容，或用户已切到别的 tab（切 tab 也算正在配置）。 */
+function needsDiscardConfirm(draft: SessionDraft, tab: Tab): boolean { return hasDraftContent(draft) || tab !== 'basic' }
+
+/** 写入槽位；没有内容就清空槽位，避免对空表单弹丢弃确认。 */
+function rememberDraft(draft: SessionDraft): void { draftCache = hasDraftContent(draft) ? draftSnapshot(draft) : null }
+
+/** 打开时的草稿：创建模式优先恢复本次运行留下的快照，编辑模式永远按会话数据重建。 */
+function initialDraft(mode: SessionModalProps['mode'], initial?: SessionModalProps['initial']): SessionDraft {
+  if (mode !== 'create' || !draftCache) return makeDraft(initial)
+  const restored = draftSnapshot(draftCache)
+  // 入口自带的上下文（如「在分组 X 中新建」）只在草稿没填分组时补上，不覆盖用户输入。
+  if (initial?.group && !restored.group.trim()) restored.group = initial.group
+  return restored
+}
+
+/** 单字段更新：切换认证方式时连带清空凭证，代理/跳板/X11 标记为「高级已编辑」。 */
+function applyDraftField<K extends keyof SessionDraft>(draft: SessionDraft, key: K, value: SessionDraft[K]): SessionDraft {
+  if (key === 'authType') return { ...draft, authType: value as SessionDraft['authType'], secret: '', keyPassword: '' }
+  const next: SessionDraft = { ...draft }
+  next[key] = value
+  return key === 'proxy' || key === 'jump' || key === 'x11' ? { ...next, advancedEdited: true } : next
 }
 
 function advancedOptions(draft: SessionDraft, initial?: Partial<SessionSummary>) {
@@ -184,13 +254,60 @@ export function sessionTestPayload(draft: SessionDraft, sessionId?: string): Ses
   }
 }
 
+/** 丢弃草稿确认：Escape、点遮罩与初始焦点统一落在「保留草稿」，误丢比多问一次更糟。 */
+function DraftDiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  const t = useT()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const keepButton = useRef<HTMLButtonElement>(null)
+  const keepRef = useRef(onKeep)
+  const discardRef = useRef(onDiscard)
+  keepRef.current = onKeep
+  discardRef.current = onDiscard
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    keepButton.current?.focus()
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); keepRef.current(); return }
+      if (event.key !== 'Tab') return
+      const dialog = dialogRef.current
+      if (!dialog) return
+      const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled)'))
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { event.preventDefault(); last?.focus() }
+      else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first?.focus() }
+    }
+    document.addEventListener('keydown', keyDown)
+    return () => {
+      document.removeEventListener('keydown', keyDown)
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
+  }, [])
+  return <div className="modal-mask session-draft-discard-mask" data-testid="session-draft-discard-mask" onMouseDown={event => { if (event.target === event.currentTarget) keepRef.current() }}>
+    <div ref={dialogRef} className="modal modal-card session-modal is-narrow session-draft-discard" role="dialog" aria-modal="true" aria-labelledby="session-draft-discard-title" aria-describedby="session-draft-discard-note" data-testid="session-draft-discard-dialog">
+      <header className="modal-header"><h2 id="session-draft-discard-title">{t("丢弃草稿？")}</h2></header>
+      <div className="modal-body">
+        <p id="session-draft-discard-note" className="td-dialog-note">{t("关闭后草稿只保留在本次运行内，密码类内容不会被保留。")}</p>
+        <div className="td-dialog-actions">
+          <button type="button" className="session-modal-button" data-testid="session-draft-discard" onClick={() => discardRef.current()}>{t("丢弃")}</button>
+          <button ref={keepButton} type="button" className="session-modal-button session-modal-button-primary" data-testid="session-draft-keep" onClick={() => keepRef.current()}>{t("保留草稿")}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
 export default function SessionModal({ open, mode, sessionId, initial, onCancel, onSubmit, origin }: SessionModalProps): JSX.Element {
   const t = useT()
   const [isMounted, setIsMounted] = useState(open)
-  const [draft, setDraft] = useState(() => makeDraft(initial))
+  const [draft, setDraft] = useState(() => initialDraft(mode, initial))
   const protocol = draft.sessionProtocol ?? 'ssh'
   const isSsh = protocol === 'ssh'
   const [tab, setTab] = useState<Tab>('basic')
+  /** 丢弃草稿确认：默认结局是「保留草稿」，误按 Escape 或点遮罩都不会丢内容。 */
+  const [discardOpen, setDiscardOpen] = useState(false)
+  const discardOpenRef = useRef(false)
+  const setDiscard = (value: boolean) => { discardOpenRef.current = value; setDiscardOpen(value) }
   const [errors, setErrors] = useState<FieldErrors>({})
   const [dropdown, setDropdown] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -199,13 +316,20 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState('')
   const [testError, setTestError] = useState('')
+  const [testChallenge, setTestChallenge] = useState<TestChallenge | null>(null)
   const testGeneration = useRef(0)
   const testInFlight = useRef(false)
-  const resetTest = () => { ++testGeneration.current; testInFlight.current = false; setTesting(false); setTestResult(''); setTestError('') }
+  const resetTest = () => { ++testGeneration.current; testInFlight.current = false; setTesting(false); setTestResult(''); setTestError(''); setTestChallenge(null) }
+  const dismissTestChallenge = () => { setTestChallenge(null); setTestError('') }
   const refreshSessions = useWorkspace((state) => state.refreshSessions)
   const openTab = useWorkspace((state) => state.openTab)
   const dialogRef = useRef<HTMLDivElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
+  /** 键盘监听按 open 只注册一次，闭包里的 draft/tab 会过期，所以事件回调用 ref 取最新值。 */
+  const draftRef = useRef(draft)
+  const tabRef = useRef(tab)
+  draftRef.current = draft
+  tabRef.current = tab
   const initialRef = useRef(initial)
   const cancelRef = useRef(onCancel)
   const submitRef = useRef(onSubmit)
@@ -214,14 +338,28 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
   submitRef.current = onSubmit
 
   const clearSecrets = () => setDraft(current => ({ ...current, secret: '', keyPassword: '', proxy: { ...current.proxy, password: '' }, jump: current.jump ? { ...current.jump, password: '', privateKey: '' } : undefined }))
-  const cancel = () => {
-    if (savingRef.current) return
+  /** 关闭对话框本体：清凭证与测试反馈，再交给调用方收起。 */
+  const closeModal = () => {
     clearSecrets()
     resetTest()
     setDropdown(false)
+    setDiscard(false)
     tdToast.dismiss('session-modal-toast')
     cancelRef.current()
   }
+  /** 取消 / X / Escape / 点遮罩：创建模式下有草稿时先问一句，避免误丢用户输入。 */
+  const requestClose = () => {
+    if (savingRef.current) return
+    if (mode === 'create' && needsDiscardConfirm(draftRef.current, tabRef.current)) { setDiscard(true); return }
+    closeModal()
+  }
+  /** 保留草稿：只关对话框，槽位里的快照留着（Escape 与遮罩点击的默认结局）。 */
+  const keepDraft = () => {
+    if (mode === 'create') rememberDraft(draftRef.current)
+    closeModal()
+  }
+  /** 丢弃：清空槽位后关闭。 */
+  const discardDraft = () => { draftCache = null; closeModal() }
   useEffect(() => {
     if (open) { setIsMounted(true); return }
     clearSecrets()
@@ -250,15 +388,20 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
   useEffect(() => {
     if (!open) return
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setDraft(makeDraft(initialRef.current))
+    // 每次打开都重算：创建模式优先拿回本次运行留下的草稿，编辑模式按会话数据重建。
+    setDraft(initialDraft(mode, initialRef.current))
     setTab('basic')
     setErrors({})
     resetTest()
     setSaveError('')
+    setDiscard(false)
     tdToast.dismiss('session-modal-toast')
-    const focusFrame = requestAnimationFrame(() => nameInputRef.current?.focus())
+    // 丢弃确认若已经叠上来，别把焦点抢回表单。
+    const focusFrame = requestAnimationFrame(() => { if (!discardOpenRef.current) nameInputRef.current?.focus() })
     const keyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); cancel(); return }
+      // 丢弃确认叠在上面时，键盘交互归它自己管。
+      if (discardOpenRef.current) return
+      if (event.key === 'Escape') { event.preventDefault(); requestClose(); return }
       if (event.key !== 'Tab') return
       const dialog = dialogRef.current
       if (!dialog) return
@@ -278,9 +421,13 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
 
   const update: SessionFormProps['update'] = (key, value) => {
     resetTest()
-    setDraft(current => key === 'authType'
-      ? { ...current, [key]: value, secret: '', keyPassword: '' }
-      : { ...current, [key]: value, ...((key === 'proxy' || key === 'jump' || key === 'x11') ? { advancedEdited: true } : {}) })
+    // 同一事件里可能连续 update（例如勾会话日志要同时改 logTranscript 与 loggerType），
+    // 因此先按 ref 上的最新草稿算出下一份，再写状态与快照，避免后一次覆盖前一次。
+    const next = applyDraftField(draftRef.current, key, value)
+    draftRef.current = next
+    setDraft(next)
+    // 草稿快照只在创建模式写：编辑模式不读取、不写入、不弹丢弃确认。
+    if (mode === 'create') rememberDraft(next)
     if (key in errors) setErrors(current => ({ ...current, [key]: undefined }))
   }
   const validate = (requireName = true) => {
@@ -319,14 +466,21 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
     setTesting(true)
     setTestResult('')
     setTestError('')
+    setTestChallenge(null)
     try {
       const result = await api.sessions.test(sessionTestPayload(draft, sessionId))
       if (generation !== testGeneration.current) return
       if (result.ok) setTestResult(result.fingerprint ? t("连接成功 · 指纹 {fingerprint}", { fingerprint: result.fingerprint }) : result.message || t("连接测试成功"))
       else {
-        const message = result.error.code === 'hostkey_unknown' ? t("首次连接需信任该主机")
-          : result.error.code === 'hostkey_changed' ? t("主机密钥已变化，可能存在中间人攻击") : result.error.message
-        setTestError(`${message}${result.fingerprint ? t(" · 指纹 {fingerprint}", { fingerprint: result.fingerprint }) : ''}`)
+        const code = result.error.code
+        // 主机密钥挑战留下结构化信息供操作区渲染；绝不在此自动信任。
+        setTestChallenge(isHostKeyChallenge(code)
+          ? { code, host: draft.host.trim(), port: draft.port, keyType: result.keyType ?? '', fingerprint: result.fingerprint ?? '' }
+          : null)
+        const message = code === 'hostkey_unknown' ? t("首次连接需信任该主机")
+          : code === 'hostkey_changed' ? t("主机密钥已变化，可能存在中间人攻击") : result.error.message
+        // 指纹只在下方操作区展示一次，红字行不再重复。
+        setTestError(message)
       }
     } catch (error) {
       if (generation === testGeneration.current) setTestError(errorMessage(error))
@@ -347,6 +501,8 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
       const { session } = mode === 'edit' && sessionId
         ? await api.sessions.update(sessionId, payload)
         : await api.sessions.create(payload)
+      // 创建成功即完成使命：先清空槽位，随后的 clearSecrets 不得把内容又写回快照。
+      if (mode === 'create') draftCache = null
       // 写入成功后清除凭证；刷新失败不能诱使用户再次 POST 创建重复会话。
       clearSecrets()
       let refreshError = ''
@@ -368,12 +524,12 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
   if (!open && !isMounted) return <></>
   const formProps = { draft, update }
 
-  return createPortal(
-    <div className={`modal-mask${open ? '' : ' is-closing'}`} inert={!open} data-testid="session-modal-mask" style={{ '--modal-origin-x': `${origin?.x ?? 0}px`, '--modal-origin-y': `${origin?.y ?? 0}px` } as React.CSSProperties} onMouseDown={event => { if (event.target === event.currentTarget) cancel() }}>
+  return createPortal(<>
+    <div className={`modal-mask${open ? '' : ' is-closing'}`} inert={!open} data-testid="session-modal-mask" style={{ '--modal-origin-x': `${origin?.x ?? 0}px`, '--modal-origin-y': `${origin?.y ?? 0}px` } as React.CSSProperties} onMouseDown={event => { if (event.target === event.currentTarget) requestClose() }}>
       <div ref={dialogRef} className="modal modal-card session-modal ssh-session-modal" data-testid="session-modal" role="dialog" aria-modal="true" aria-labelledby="session-modal-title">
         <header className="modal-header">
           <h2 id="session-modal-title">{isSsh ? (mode === 'edit' ? t("编辑SSH会话") : t("新建SSH会话")) : t(protocol === 'telnet' ? '编辑Telnet会话' : protocol === 'serial' ? '编辑串口会话' : '编辑本地会话')}</h2>
-          <button className="session-modal-close" type="button" data-testid="session-modal-close" aria-label={t("关闭")} onClick={cancel}><IconClose size={16} /></button>
+          <button className="session-modal-close" type="button" data-testid="session-modal-close" aria-label={t("关闭")} onClick={requestClose}><IconClose size={16} /></button>
         </header>
         <form className="modal-body" noValidate onSubmit={submit}>
           <div className="set-up-wrapper">
@@ -402,6 +558,19 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
               {saveError && <p className="session-modal-error" data-testid="session-modal-error" role="alert">{saveError}</p>}
               {testResult && <p className="session-test-result" data-testid="session-test-result" role="status" aria-live="polite">{testResult}</p>}
               {testError && <p className="session-modal-error session-test-feedback" data-testid="session-test-error" role="alert">{testError}</p>}
+              {testChallenge && <div className="session-test-challenge" data-testid="session-test-challenge" role="group" aria-labelledby="session-test-challenge-message">
+                <p id="session-test-challenge-message" className={`session-test-challenge-message${testChallenge.code === 'hostkey_changed' ? ' session-test-challenge-warning' : ''}`} role="status" aria-live="polite">
+                  {/* 变化原因已由上方红字说明，这里只给不重复的下一步动作。 */}
+                  {testChallenge.code === 'hostkey_changed' ? t("确认密钥更换后重新连接") : t("该主机尚未受信任，确认指纹后再连接")}
+                </p>
+                {testChallenge.code === 'hostkey_changed' && <p className="session-test-challenge-hint">{t("请先联系管理员确认密钥更换的原因，不认识此变更请取消连接。")}</p>}
+                <p className="session-test-challenge-target" data-testid="session-test-challenge-target">{t("主机")}：{testChallenge.host}:{testChallenge.port}{testChallenge.keyType ? ` · ${testChallenge.keyType}` : ''}</p>
+                <p className="session-test-challenge-fingerprint"><span>{t("指纹")}：</span><span className="hostkey-fingerprint" data-testid="session-test-fingerprint">{testChallenge.fingerprint || '—'}</span></p>
+                <div className="session-test-challenge-actions">
+                  <button className="session-modal-button" type="button" data-testid="session-test-trust-cancel" disabled={saving} onClick={dismissTestChallenge}>{t("取消")}</button>
+                  <button className="session-modal-button session-modal-button-primary" type="button" data-testid="session-test-trust-connect" disabled={saving || testing} onClick={() => { void connect('tab') }}>{testChallenge.code === 'hostkey_changed' ? t("我已确认变更，重新连接") : t("信任并连接")}</button>
+                </div>
+              </div>}
               <div className="bottom-btn">
                 <button className="session-modal-button session-modal-button-primary" type="button" data-testid="session-modal-test-conn" disabled={testing || saving} aria-busy={testing} onClick={() => { void testConnection() }}>{testing ? t("测试中…") : t("测试连接")}</button>
                 <div className="ssh-connect-split" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropdown(false) }}>
@@ -413,12 +582,13 @@ export default function SessionModal({ open, mode, sessionId, initial, onCancel,
                   </div>}
                 </div>
                 <button className="session-modal-button session-modal-button-primary" type="button" data-testid="session-modal-save" disabled={!draft.savedSession || saving || testing} onClick={() => { void connect() }}>{t("保存")}</button>
-                <button className="session-modal-button ssh-cancel" type="button" data-testid="session-modal-cancel" onClick={cancel}>{t("取消")}</button>
+                <button className="session-modal-button ssh-cancel" type="button" data-testid="session-modal-cancel" onClick={requestClose}>{t("取消")}</button>
               </div>
             </div>
           </div>
         </form>
       </div>
-    </div>, document.body,
-  )
+    </div>
+    {discardOpen && <DraftDiscardDialog onKeep={keepDraft} onDiscard={discardDraft} />}
+  </>, document.body)
 }
