@@ -16,7 +16,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -130,10 +132,19 @@ func main() {
 	}
 }
 
-// executableDir 返回运行中可执行文件所在目录；失败时返回空串，配置保持原样。
-func executableDir() string {
+// executablePath 返回运行中可执行文件的完整路径；取不到时返回空串（按「非发布包布局」处理）。
+func executablePath() string {
 	p, err := os.Executable()
 	if err != nil {
+		return ""
+	}
+	return p
+}
+
+// executableDir 返回运行中可执行文件所在目录；失败时返回空串，配置保持原样。
+func executableDir() string {
+	p := executablePath()
+	if p == "" {
 		return ""
 	}
 	return filepath.Dir(p)
@@ -184,8 +195,9 @@ func fileExists(p string) bool {
 // announce 打印面向使用者的就绪信息，并按需自动打开浏览器。
 //
 // 雷点：TERMDECK_NO_BROWSER 必须能关掉自动打开——开发期反复重启时浏览器会一直弹。
-// 雷点：静态根下没有 index.html（前端未构建，例如直接用 bin\ 或临时目录开发）时也不能自动打开，
-// 否则每次重启都弹一个「前端尚未构建」的兜底页；此时只提示并保留访问地址供手动打开。
+// 雷点：只有发布包布局（引擎在 <root>\core\ 下且 <root>\TermDeck.exe 存在）才自动打开；
+// 并且静态目录必须正好是安装包里的 <root>\app——源码布局（go run、bin\、临时目录）
+// 哪怕 web\dist 在也不能弹标签页，因此一律不开，只提示访问地址。
 func announce(cfg config.Config, srv *api.Server, log *slog.Logger) {
 	url := srv.LaunchURL()
 	fmt.Println()
@@ -200,11 +212,11 @@ func announce(cfg config.Config, srv *api.Server, log *slog.Logger) {
 	fmt.Println("  数据目录：" + filepath.Dir(cfg.DBPath))
 	fmt.Println()
 	noBrowser := os.Getenv("TERMDECK_NO_BROWSER") != ""
-	open, reason := shouldAutoOpenBrowser(noBrowser, cfg.WebDist)
+	open, reason := shouldAutoOpenBrowser(noBrowser, cfg.WebDist, executablePath())
 	if !open {
-		// 用户显式关掉浏览器时保持安静；只有「前端没构建」才提示一句，说明为什么没弹。
-		if !noBrowser {
-			fmt.Println("  " + reason + "；后端仍在 " + url + " 提供服务，需要界面时手动打开上面的地址")
+		// 用户显式关掉浏览器时保持安静；其它原因（前端没构建、不是发布包布局）各提示一句。
+		if notice := browserSkipNotice(noBrowser, reason, url); notice != "" {
+			fmt.Println("  " + notice)
 		}
 		return
 	}
@@ -213,11 +225,27 @@ func announce(cfg config.Config, srv *api.Server, log *slog.Logger) {
 	}
 }
 
+// browserSkipNotice 返回「跳过自动打开浏览器」时应打印的一行；空串表示保持沉默。
+//
+// 语义：用户显式设置 TERMDECK_NO_BROWSER 是他自己的选择，不该再被唠叨；
+// 其余原因（前端未构建、非发布包布局）属于环境差异，要说明清楚并给出访问地址。
+func browserSkipNotice(noBrowser bool, reason, url string) string {
+	if noBrowser {
+		return ""
+	}
+	return reason + "；后端仍在 " + url + " 提供服务，需要界面时手动打开上面的地址"
+}
+
 // shouldAutoOpenBrowser 判断启动后是否自动打开浏览器，并给出不打开时的原因说明。
 //
-// 两个条件取「或」：显式设置 TERMDECK_NO_BROWSER，或静态根下没有 index.html（前端未构建）。
-// webRoot 为空、路径不存在、index.html 是目录都按「前端未构建」处理，绝不 panic。
-func shouldAutoOpenBrowser(noBrowser bool, webRoot string) (open bool, reason string) {
+// 四个条件必须同时满足：未设置 TERMDECK_NO_BROWSER、静态根下有 index.html、
+// 引擎位于发布包布局、静态根正好是发布包的 <root>\app 目录。
+// 发布包布局指引擎可执行文件在 <root>\core\ 下且 <root>\TermDeck.exe 存在——只在安装包里弹浏览器，
+// 开发机用源码布局（go run、bin\、临时目录）起引擎时一律不弹。
+// 静态目录这一条专门堵 `scripts\build.ps1` 产出的 bin 布局：bin\TermDeck.exe + bin\core\ 同样算发布包布局，
+// 但此时 WebDist 还是相对的 web/dist（指向仓库里那份前端），照样会弹——只有 <root>\app 才算安装包里的界面。
+// webRoot 为空、路径不存在、index.html 是目录、exePath 为空都按「不满足」处理，绝不 panic。
+func shouldAutoOpenBrowser(noBrowser bool, webRoot, exePath string) (open bool, reason string) {
 	if noBrowser {
 		return false, "已设置 TERMDECK_NO_BROWSER，按配置跳过自动打开浏览器"
 	}
@@ -228,7 +256,58 @@ func shouldAutoOpenBrowser(noBrowser bool, webRoot string) (open bool, reason st
 	if !fileExists(index) {
 		return false, fmt.Sprintf("未找到前端构建产物（%s），已跳过自动打开浏览器", index)
 	}
+	root := releaseRoot(exePath)
+	if root == "" {
+		return false, "非发布包布局（缺少 TermDeck.exe 或不在 core\\ 下），已跳过自动打开浏览器"
+	}
+	want := filepath.Join(root, "app")
+	if !sameInstallPath(webRoot, want) {
+		return false, fmt.Sprintf("静态目录不是安装包的 app\\ 目录（当前 %s，应为 %s），已跳过自动打开浏览器", webRoot, want)
+	}
 	return true, ""
+}
+
+// sameInstallPath 比较两个目录是否指向同一位置：先绝对化（相对路径按工作目录解析）再 Clean，
+// Windows 上忽略大小写——用户的 TERMDECK_WEB 可能写成 <root>\App。
+// 雷点：internal/api 里有同样语义的 samePath，但那是包内私有；这里按需复制一份，别跨包导出。
+func sameInstallPath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	absA, absB = filepath.Clean(absA), filepath.Clean(absB)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(absA, absB)
+	}
+	return absA == absB
+}
+
+// releaseRoot 在引擎确实跑在发布包里时返回发布包根目录，否则返回空串。
+//
+// 发布包布局：<root>\TermDeck.exe（启动器）+ <root>\core\termdeck-core.exe（引擎）+ <root>\app\（界面）。
+// 引擎自己所在目录的父目录才是根，因此只认 <exeDir>\..\TermDeck.exe 这一种排布。
+// 雷点：路径判定只看词法与存在性，不跟随 exe 是否真的可执行；exePath 为空即视为非发布包布局。
+func releaseRoot(exePath string) string {
+	if exePath == "" {
+		return ""
+	}
+	coreDir := filepath.Dir(filepath.Clean(exePath))
+	// Windows 路径大小写不敏感，core / Core 都算；其它平台按原样比较已足够。
+	if !strings.EqualFold(filepath.Base(coreDir), "core") {
+		return ""
+	}
+	root := filepath.Dir(coreDir)
+	if root == coreDir || root == "." || root == "" {
+		return ""
+	}
+	if !fileExists(filepath.Join(root, "TermDeck.exe")) {
+		return ""
+	}
+	return root
 }
 
 // fatal 打印启动失败原因后退出；双击启动时窗口不会立刻消失，便于看清原因。

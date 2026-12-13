@@ -4,6 +4,9 @@
 #   1. 后端默认只监听 127.0.0.1:49467，前端 5173 通过 Vite 代理转发，不要在两处各改一个端口。
 #   2. 开发期反复热重启，后端默认开浏览器会每次弹标签页；这里给子进程临时设 TERMDECK_NO_BROWSER=1，
 #      本脚本所在 shell 的原有取值在启动后立刻还原，界面请直接看 Vite 的 5173。
+#   3. 源码布局本身也不会自动打开浏览器：既要 core\termdeck-core.exe + TermDeck.exe 的安装包布局，
+#      静态目录还必须是安装包的 app\（bin\TermDeck.exe + bin\core\ 这种 bin 布局界面仍指向仓库 web\dist，
+#      同样不弹）。这里的 TERMDECK_NO_BROWSER=1 只是双保险：即使以后从 bin\ 里跑也保持安静。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
