@@ -5,7 +5,8 @@
 //  2. sticky（常驻提示）必须 duration=Infinity 且带显式「关闭」按钮——业务要求「不自动消失，点击才关」。
 //  3. 正文与关闭按钮的 data-testid 必须由调用方以**字面量 JSX** 传入（<span data-testid=...> 直接写在标签上），
 //     不要在这里用 testId 属性拼：tests/scan-view-slots.cjs 只认标签上的属性字面量，否则契约表会漏项。
-//  4. dismissed 只记本页生命周期内的关闭动作，不落 localStorage：刷新后重新提示是预期行为。
+//  4. dismissed 只记本页生命周期内的关闭动作，不落 localStorage；跨刷新「只提醒一次」由调用方
+//     自己负责（如初始口令提示由引擎实例级标记 + ack 接口保证），本模块不做持久化。
 import { toast } from 'sonner'
 import type { ReactNode } from 'react'
 

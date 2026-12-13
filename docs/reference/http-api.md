@@ -146,13 +146,15 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | 方法 | 路径 | 用途 | 登录 | 请求要点 | 响应要点 |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/health` | 存活探测 | 否 | 无参数 | `200`，`status`/`version`/`uptimeSeconds`/`loopbackOnly` |
-| GET | `/api/version` | 版本号 | 否 | 无参数 | `200`，`{"version":"0.1.0-alpha.3"}` |
+| GET | `/api/version` | 版本号（产品 / 数据库结构 / 外壳契约） | 否 | 无参数 | `200`，`version`、`dataVersion`（`store.SchemaVersion`）、`launcherVersion`（启动器注入，独立跑引擎时为空串） |
 | GET | `/api/auth/bootstrap` | 是否需要初始化 | 否 | 无参数 | `200`，`{"needsSetup":bool}` |
 | POST | `/api/auth/login` | 登录 | 否 | `username`、`password` | `200`，`{"user":{…}}` + 下发 Cookie |
-| GET | `/api/auth/me` | 当前用户、初始口令标记、令牌门禁状态 | 是 | 无参数 | `200`，`user`、`defaultPassword`、`tokenGate`（`true` 表示便捷模式的启动令牌门禁已启用） |
+| GET | `/api/auth/me` | 当前用户、初始口令标记、令牌门禁状态 | 是 | 无参数 | `200`，`user`、`defaultPassword`、`passwordNotice`、`tokenGate`（`true` 表示便捷模式的启动令牌门禁已启用） |
+| POST | `/api/auth/password-notice` | 确认「初始口令提示」已展示 | 是 | 无参数 | `200`，`{"acknowledged":true}`；幂等，只置本次实例的内存标记，不写审计、不改账号状态 |
 | POST | `/api/auth/password` | 修改本人口令 | 是 | `oldPassword`、`newPassword` | `204`；启用恢复码时为 `200` + `recoveryInvalidated` |
 | POST | `/api/auth/logout` | 退出并清 Cookie | 是 | 无参数 | `204` |
 | POST | `/api/auth/agent-token` | Agent 令牌（未开放） | 管理员 | 无参数 | `501`，`code=not_implemented` |
+| GET | `/api/update/check` | 检测更新 | 是 | 无参数 | `200`，`currentVersion`、`latestVersion`、`updateAvailable`、`prerelease`、`releaseUrl`、`publishedAt`；发布源异常为 `502` + `code=update_check_failed` |
 
 ### 3.2 会话管理
 

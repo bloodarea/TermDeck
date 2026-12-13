@@ -88,8 +88,25 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err)
 		return
 	}
+	// passwordNotice 是本实例的「还没提示过」标记：前端一渲染常驻提示就 ack，
+	// 因此刷新页面、重开标签页都不再弹；引擎重启后标记复位，重新提示一次。
+	notice := !custom && !s.pwNoticeShown.Load()
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"user": p, "defaultPassword": !custom, "passwordConfigured": custom, "tokenGate": s.tokenGate.Load()})
+	writeJSON(w, 200, map[string]any{"user": p, "defaultPassword": !custom, "passwordNotice": notice, "passwordConfigured": custom, "tokenGate": s.tokenGate.Load()})
+}
+
+// handlePasswordNoticeAck 记下「本次实例的初始口令提示已展示过」。
+//
+// 幂等：重复调用没有任何额外效果；只动内存标记，不写审计、不改账号状态。
+// 返回 200 而不是 204：Go 在 handler 未读请求体时会对 204 直接断连，Chromium 侧会记成
+// net::ERR_ABORTED（状态码虽已落地，但网络面板/诊断里是噪声），带 JSON 体的 200 没有这个问题。
+func (s *Server) handlePasswordNoticeAck(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.FromContext(r.Context()); !ok {
+		writeErr(w, 401, "unauthorized", "请先登录")
+		return
+	}
+	s.pwNoticeShown.Store(true)
+	writeJSON(w, 200, map[string]bool{"acknowledged": true})
 }
 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {

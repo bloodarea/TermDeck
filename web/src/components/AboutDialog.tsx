@@ -5,6 +5,7 @@ import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { api } from '../lib/api'
 import Logo from './Logo'
 import { IconClose } from '../icons'
 import '../styles/dialogs.css'
@@ -13,6 +14,9 @@ export type DialogProps = {
   open: boolean
   onClose: () => void
 }
+
+// 项目主页：既是「关于」里的入口，也是发布源所在仓库（检测更新的数据源就是它）。
+const PROJECT_URL = 'https://github.com/bloodarea/TermDeck'
 
 type DialogFrameProps = DialogProps & {
   id: string
@@ -115,10 +119,14 @@ function LicenseDisclosure() {
   const t = useT()
   const [expanded, setExpanded] = useState(false)
   return <div className="td-dialog-license">
-    <button type="button" className="td-dialog-link" aria-expanded={expanded}
-      aria-controls="about-license-text" data-testid="about-license-toggle" onClick={() => setExpanded(!expanded)}>
-      {t("查看开源许可")}
-    </button>
+    <div className="td-dialog-pager" role="group" aria-label={t("关于页脚操作")}>
+      <button type="button" className={`td-dialog-button${expanded ? ' is-active' : ''}`} aria-expanded={expanded}
+        aria-controls="about-license-text" data-testid="about-license-toggle" onClick={() => setExpanded(!expanded)}>
+        {t("开源许可")}
+      </button>
+      <a className="td-dialog-button" href={PROJECT_URL} target="_blank" rel="noopener noreferrer"
+        data-testid="about-github">{t("访问 GitHub 主页")}</a>
+    </div>
     {expanded && <p id="about-license-text" data-testid="about-license-text">
       {t("TermDeck 使用 React、xterm.js 等开源组件。各组件的版权归其原作者所有，使用与分发须遵循各自的开源许可；完整声明请查阅项目及依赖包随附的 LICENSE 文件。")}
     </p>}
@@ -127,14 +135,29 @@ function LicenseDisclosure() {
 
 export default function AboutDialog(props: DialogProps) {
   const t = useT()
+  // 版本号只有引擎一个来源（internal/api 的 Version），经 /api/version 读取：
+  // 界面里绝不再写死版本号，否则发版必然漂移。
+  const [version, setVersion] = useState<string | null>(null)
+  const [versionFailed, setVersionFailed] = useState(false)
+  useEffect(() => {
+    if (!props.open) return
+    let cancelled = false
+    setVersionFailed(false)
+    api.system.version()
+      .then((res) => { if (!cancelled) setVersion(res.version) })
+      .catch(() => { if (!cancelled) setVersionFailed(true) })
+    return () => { cancelled = true }
+  }, [props.open])
   return (
     <TitlebarDialog {...props} id="about-dialog" title={t("关于 TermDeck")} footer={<LicenseDisclosure />}>
       <div className="td-dialog-brand">
         <Logo size={64} className="td-dialog-logo" testId="about-dialog-logo" />
         <h3>TermDeck</h3>
-        <p>{t("版本 0.1.0-alpha.3")}</p>
+        <p data-testid="about-version">
+          {version ? t("版本 {version}", { version }) : versionFailed ? t("版本未知（读取不到引擎版本）") : t("读取版本…")}
+        </p>
         <p>{t("简单、安全、稳定的本地部署终端工作台。")}</p>
-        <small>React 19 / Go 1.25 / xterm.js</small>
+        <small>React 19 / Go 1.27 / xterm.js</small>
       </div>
     </TitlebarDialog>
   )

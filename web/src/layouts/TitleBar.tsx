@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import AboutDialog, { ShortcutsDialog, PrivacyDialog } from '../components/AboutDialog'
 import FeedbackDialog from '../components/FeedbackDialog'
+import UpdateDialog from '../components/UpdateDialog'
 import SessionModal from '../sessions/SessionModal'
 import TelnetModal from '../sessions/TelnetModal'
 import SerialModal from '../sessions/SerialModal'
@@ -64,6 +65,7 @@ const dropdownItems: Record<MenuKey, readonly { id: string; label: string }[]> =
   commands: [],
   help: [
     { id: 'about', label: '关于' },
+    { id: 'check-update', label: '检测更新' },
     { id: 'shortcuts', label: '快捷键' },
     { id: 'feedback', label: '反馈' },
     { id: 'privacy', label: '隐私协议' },
@@ -240,6 +242,7 @@ export default function TitleBar(_props: TitleBarProps) {
   }, [])
   const [infoDialog, setInfoDialog] = useState<InfoDialog>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [updateOpen, setUpdateOpen] = useState(false)
   const menuRef = useRef<HTMLElement>(null)
   const focusOnOpen = useRef<'first' | 'last' | null>(null)
   const theme = useTheme((s) => s.theme)
@@ -343,6 +346,7 @@ export default function TitleBar(_props: TitleBarProps) {
       else if (id === 'import-file') importInputRef.current?.click()
       else if (id === 'logout') void logout()
     } else if (id === 'feedback') setFeedbackOpen(true)
+    else if (id === 'check-update') setUpdateOpen(true)
     else if (id === 'about' || id === 'shortcuts' || id === 'privacy') setInfoDialog(id)
   }
 
@@ -455,6 +459,7 @@ export default function TitleBar(_props: TitleBarProps) {
       <ShortcutsDialog open={infoDialog === 'shortcuts'} onClose={() => setInfoDialog(null)} />
       <PrivacyDialog open={infoDialog === 'privacy'} onClose={() => setInfoDialog(null)} />
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+      <UpdateDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
     </header>
   )
 }

@@ -93,6 +93,7 @@ curl http://127.0.0.1:49467/api/health
 
 - 改口令要求新口令 12–128 字符，且不能与旧口令相同；策略函数里不持有任何具体口令字面量。
 - 是否「仍用初始口令」只看库里的 `users.password_custom` 标记：`GET /api/auth/me` 返回 `defaultPassword: !passwordConfigured`，前端据此提示尽快修改。
+- 「仍然用初始口令」的右上角常驻提示**每个实例只提醒一次**：`/api/auth/me` 额外返回实例级标记 `passwordNotice`，前端渲染提示的同时 `POST /api/auth/password-notice` 确认；该标记只在引擎内存里，刷新页面 / 重开标签页都不再弹，进程重启后再提醒一次（不要把它做成 localStorage 永久记忆，否则换实例也不再提示）。
 - 每次进程重启都会作废全部登录态（`store.InvalidateAllAuthSessions`），刷新页面也要重新登录。
 
 ### 2.5 开发期常改的环境变量

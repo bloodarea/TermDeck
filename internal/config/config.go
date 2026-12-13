@@ -22,16 +22,20 @@ type Config struct {
 	LogLevel string
 	// LocalRoot confines all server-side local file operations.
 	LocalRoot string
+	// UpdateFeed 是「检测更新」查询的发布源，默认取项目自己的 GitHub Releases；
+	// 分支/内网部署可用 TERMDECK_UPDATE_FEED 指向自己的清单地址。
+	UpdateFeed string
 }
 
 // Default 返回安全默认值：仅监听回环地址。
 func Default() Config {
 	return Config{
-		Listen:    "127.0.0.1:49467",
-		DBPath:    "data/termdeck.db",
-		WebDist:   "web/dist",
-		LogLevel:  "info",
-		LocalRoot: "data/local",
+		Listen:     "127.0.0.1:49467",
+		DBPath:     "data/termdeck.db",
+		WebDist:    "web/dist",
+		LogLevel:   "info",
+		LocalRoot:  "data/local",
+		UpdateFeed: "",
 	}
 }
 
@@ -55,6 +59,9 @@ func Load() Config {
 	}
 	if v := strings.TrimSpace(os.Getenv("TERMDECK_LOCAL_ROOT")); v != "" {
 		cfg.LocalRoot = v
+	}
+	if v := strings.TrimSpace(os.Getenv("TERMDECK_UPDATE_FEED")); v != "" {
+		cfg.UpdateFeed = v
 	}
 	return cfg
 }

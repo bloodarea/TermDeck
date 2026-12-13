@@ -28,7 +28,7 @@ import (
 	"termdeck/internal/vault"
 )
 
-const Version = "0.1.0-alpha.3"
+const Version = "0.1.0-alpha.4"
 
 type Server struct {
 	cfg         config.Config
@@ -52,6 +52,21 @@ type Server struct {
 	// launchToken 是本次启动的访问令牌；tokenGate 表示便捷模式的令牌门禁是否启用。
 	launchToken string
 	tokenGate   atomic.Bool
+	// pwNoticeShown 表示本次实例是否已经提示过「当前为初始口令」。
+	// 只存在于内存：引擎重启即复位，所以语义是「每个实例只提醒一次」。
+	pwNoticeShown atomic.Bool
+	// updateFeed 是「检测更新」的发布源（默认项目自己的 Releases，可用 TERMDECK_UPDATE_FEED 覆盖）。
+	updateFeed string
+	// launcherVersion 是外壳（TermDeck.exe）注入的契约版本，独立安装直接跑引擎时为空。
+	launcherVersion string
+	// updateRoot 是自动更新的工作根目录（默认 <dataDir>\updates）：包目录、staging 与 pending.json 都在它下面。
+	// 测试会覆盖它，避免把用户数据目录写脏。
+	updateRoot string
+	// updateBusy 表示「准备」是否正在进行：同一时刻只允许一个下载/解压任务。
+	updateBusy atomic.Bool
+	// exitCh 在「应用更新」需要重启时关闭，main 侧与退出信号一起 select；exitOnce 保证只关一次。
+	exitCh   chan struct{}
+	exitOnce sync.Once
 }
 
 func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store.Store, log *slog.Logger) *Server {
@@ -59,7 +74,7 @@ func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store
 		log = slog.Default()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Server{cfg: cfg, sessions: repo, auth: a, st: st, log: log, started: time.Now(), loginLimits: newLoginLimiter(), hub: sshhub.New(repo, st), quick: quickcmd.New(st), ctx: ctx, cancel: cancel, launchToken: newLaunchToken()}
+	s := &Server{cfg: cfg, sessions: repo, auth: a, st: st, log: log, started: time.Now(), loginLimits: newLoginLimiter(), hub: sshhub.New(repo, st), quick: quickcmd.New(st), ctx: ctx, cancel: cancel, launchToken: newLaunchToken(), updateFeed: cfg.UpdateFeed, launcherVersion: strings.TrimSpace(os.Getenv("TERMDECK_LAUNCHER_VERSION")), updateRoot: updateRootFor(cfg.DBPath), exitCh: make(chan struct{})}
 	s.forwards = sshhub.NewForwards(s.hub, func(f sshhub.Forward) {
 		_ = st.Audit(context.Background(), store.Audit{Actor: "system", Role: "system", Action: forwardAuditAction("closed", f.Type), Target: f.SessionID, Detail: map[string]any{"id": f.ID}})
 	})
@@ -96,7 +111,13 @@ func (s *Server) Handler() http.Handler {
 			return
 		case "/api/version":
 			if method(w, r, "GET") {
-				writeJSON(w, 200, map[string]string{"version": Version})
+				// 三个版本一起给：产品版本、数据库结构版本、外壳契约版本。
+				// 「关于」只认这里，更新流程也只看这里，界面与脚本都不再各写一份。
+				writeJSON(w, 200, map[string]any{
+					"version":         Version,
+					"dataVersion":     store.SchemaVersion,
+					"launcherVersion": s.launcherVersion,
+				})
 			}
 			return
 		case "/api/auth/bootstrap":
@@ -133,6 +154,26 @@ func (s *Server) protected(w http.ResponseWriter, r *http.Request) {
 	case "/api/auth/password":
 		if method(w, r, "POST") {
 			s.handlePassword(w, r)
+		}
+	case "/api/auth/password-notice":
+		if method(w, r, "POST") {
+			s.handlePasswordNoticeAck(w, r)
+		}
+	case "/api/update/check":
+		if method(w, r, "GET") {
+			s.handleUpdateCheck(w, r)
+		}
+	case "/api/update/prepare":
+		if method(w, r, "POST") {
+			s.handleUpdatePrepare(w, r)
+		}
+	case "/api/update/apply":
+		if method(w, r, "POST") {
+			s.handleUpdateApply(w, r)
+		}
+	case "/api/update/status":
+		if method(w, r, "GET") {
+			s.handleUpdateStatus(w, r)
 		}
 	case "/api/auth/logout":
 		if method(w, r, "POST") {

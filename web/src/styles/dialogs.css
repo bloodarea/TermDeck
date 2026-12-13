@@ -113,6 +113,13 @@
 .td-dialog-brand h3, .td-dialog-brand p { margin: 0; }
 .td-dialog-license { width: 100%; text-align: center; max-height: calc(6 * var(--td-dialog-inset)); overflow: auto; }
 .td-dialog-license p { color: var(--text-secondary); font-size: var(--font-size-sm); text-align: left; }
+
+/* 关于页脚的两个分页按钮：等宽并排，选中项沿用主色描边。 */
+.td-dialog-pager { display: flex; gap: var(--td-dialog-gap); width: 100%; }
+.td-dialog-pager .td-dialog-button { flex: 1 1 0; min-width: 0; text-align: center; }
+.td-dialog-pager a.td-dialog-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.td-dialog-button.is-active { border-color: var(--primary); background: var(--primary-bg-weak); }
+.td-dialog-pager + #about-license-text { margin-top: var(--td-dialog-gap); }
 .td-dialog-link { padding: var(--radius-base); color: var(--primary); cursor: pointer; font-size: var(--font-size-base); }
 .td-dialog-link:hover { color: var(--primary-hover); text-decoration: underline; }
 .td-dialog-button { min-height: var(--td-dialog-control); padding: var(--radius-base) var(--td-dialog-gap); border: var(--td-dialog-border) solid var(--border); border-radius: var(--radius-base); color: var(--text-primary); background: var(--bg-modal); cursor: pointer; font-size: var(--font-size-base); }
@@ -152,3 +159,29 @@
 .td-dialog-form .td-dialog-notice { margin: 0; font-size: var(--font-size-sm); }
 .td-dialog-success { padding: var(--td-dialog-inset) 0; text-align: center; }
 .td-dialog-success-icon { display: block; margin-bottom: var(--td-dialog-gap); font-size: var(--td-dialog-success-icon); color: var(--success); }
+
+/* 检测更新的骨架屏：结论到达前占位，宽度与正文一致，避免浮层跳动。 */
+.td-dialog-skeleton { display: flex; flex-direction: column; gap: var(--td-dialog-gap); padding: var(--td-dialog-gap) 0; }
+.td-dialog-skeleton-bar {
+  display: block;
+  width: 100%;
+  height: var(--td-dialog-control);
+  border-radius: var(--radius-base);
+  background: linear-gradient(90deg, var(--bg-elevated) 25%, var(--bg-row-hover) 37%, var(--bg-elevated) 63%);
+  background-size: 400% 100%;
+  animation: td-dialog-skeleton-sweep 1.4s ease-in-out infinite;
+}
+.td-dialog-skeleton-bar.is-medium { width: 72%; }
+.td-dialog-skeleton-bar.is-short { width: 46%; }
+@keyframes td-dialog-skeleton-sweep {
+  from { background-position: 100% 50%; }
+  to { background-position: 0 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .td-dialog-skeleton-bar { animation: none; background: var(--bg-elevated); }
+}
+.td-dialog-body .td-dialog-error { color: var(--danger); }
+
+/* 检测更新的流程态文案：与骨架屏、失败提示同列排布，切换阶段时浮层高度不跳。 */
+.td-dialog-body .td-dialog-update-status { margin: 0 0 var(--td-dialog-gap); color: var(--text-primary); }
+.td-dialog-body .td-dialog-update-status:last-child { margin-bottom: 0; }

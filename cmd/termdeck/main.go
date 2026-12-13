@@ -112,9 +112,13 @@ func main() {
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-	<-stop
-
-	log.Info("收到退出信号，开始优雅关闭")
+	// 两条退出路径共用一个优雅关闭：Ctrl+C/关窗口，或「应用更新」后引擎必须自己退出去让启动器替换组件。
+	select {
+	case <-stop:
+		log.Info("收到退出信号，开始优雅关闭")
+	case <-srv.ExitRequested():
+		log.Info("更新已准备好，引擎退出以便启动器替换组件")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := httpSrv.Shutdown(ctx); err != nil {

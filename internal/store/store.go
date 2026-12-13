@@ -43,12 +43,18 @@ func Open(dbPath string) (*Store, error) {
 }
 func (s *Store) DB() *sql.DB  { return s.db }
 func (s *Store) Close() error { return s.db.Close() }
+
+// SchemaVersion 是当前数据库结构版本（`PRAGMA user_version`）。
+// 升级更新时要靠它判断「新包能否直接用在现有数据上」：包内 version.json 的 dataVersion
+// 大于本值就说明该包需要先迁移结构，不能被直接应用。
+const SchemaVersion = 3
+
 func (s *Store) migrate() error {
 	var version int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 3 {
+	if version > SchemaVersion {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	tx, err := s.db.Begin()
@@ -89,7 +95,7 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	if _, err = tx.Exec(`PRAGMA user_version=3`); err != nil {
+	if _, err = tx.Exec(fmt.Sprintf(`PRAGMA user_version=%d`, SchemaVersion)); err != nil {
 		return err
 	}
 	return tx.Commit()

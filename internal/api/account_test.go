@@ -245,3 +245,54 @@ func TestConcurrentLoginFailuresCannotBypassLimit(t *testing.T) {
 		t.Fatalf("concurrent statuses %v", counts)
 	}
 }
+
+// 初始口令提示是「每个实例只提醒一次」：读接口本身不消耗标记，ack 之后同一实例不再提示，
+// 但换一个新实例（模拟引擎重启）会重新提示。
+func TestPasswordNoticeShownOncePerInstance(t *testing.T) {
+	f := newAccountFixture(t)
+	ip := "192.0.2.7:12345"
+	login := f.call(t, "/api/auth/login", loginBody("tdfx7Km2Q"), nil, ip, 200)
+	cookie := login.Result().Cookies()[0]
+
+	// 首次读取：需要提示。
+	if me := f.call(t, "/api/auth/me", nil, cookie, ip, 200); !strings.Contains(me.Body.String(), `"passwordNotice":true`) {
+		t.Fatalf("first me should ask for notice: %s", me.Body.String())
+	}
+	// 再读一次（等价于刷新页面）：读接口不消耗标记，仍为 true，由前端渲染后 ack。
+	if me := f.call(t, "/api/auth/me", nil, cookie, ip, 200); !strings.Contains(me.Body.String(), `"passwordNotice":true`) {
+		t.Fatalf("reading me must not consume the notice: %s", me.Body.String())
+	}
+
+	// 未登录不能 ack。
+	req := httptest.NewRequest("POST", "/api/auth/password-notice", strings.NewReader(""))
+	req.RemoteAddr = ip
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatalf("anonymous ack: want 401 got %d", rec.Code)
+	}
+
+	f.call(t, "/api/auth/password-notice", nil, cookie, ip, 200)
+	// ack 之后同一实例不再提示，且重复 ack 幂等。
+	for i := 0; i < 2; i++ {
+		if me := f.call(t, "/api/auth/me", nil, cookie, ip, 200); !strings.Contains(me.Body.String(), `"passwordNotice":false`) {
+			t.Fatalf("notice reappeared in the same instance: %s", me.Body.String())
+		}
+		f.call(t, "/api/auth/password-notice", nil, cookie, ip, 200)
+	}
+
+	// 同一库、新实例（引擎重启）：标记复位，重新提示一次。
+	restarted := New(config.Default(), session.NewSQLiteRepo(f.st, f.v), auth.New(f.st, f.v), f.st, nil)
+	t.Cleanup(restarted.cancel)
+	if err := restarted.SetVault(f.v); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest("GET", "/api/auth/me", nil)
+	req.RemoteAddr = ip
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	restarted.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"passwordNotice":true`) {
+		t.Fatalf("restarted instance should ask again: %d %s", rec.Code, rec.Body.String())
+	}
+}

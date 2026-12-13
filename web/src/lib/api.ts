@@ -62,6 +62,35 @@ export interface VaultStatus { mode: VaultMode; supportedModes: VaultMode[]; dpa
 export interface VaultSaveResult extends VaultStatus { recoveryCode?: string; warning?: string; downgradedFrom?: VaultMode }
 export interface AuditEntry { at: string; actor: string; action: string; target: string; result: string }
 export interface HealthStatus { status: string; version: string; uptimeSeconds: number; loopbackOnly: boolean }
+export interface UpdateCheck {
+  currentVersion: string
+  latestVersion: string
+  updateAvailable: boolean
+  prerelease?: boolean
+  releaseName?: string
+  releaseUrl?: string
+  publishedAt?: string
+  checkedAt?: string
+}
+
+/** 引擎侧 prepare 成功后的落盘摘要；字段由后端契约冻结，前端只读不改。 */
+export interface UpdatePrepareResult {
+  version: string
+  packageSha256: string
+  packageBytes: number
+  dataVersion: number
+  minLauncherVersion: string
+  launcherVerified: boolean
+  preparedAt: string
+  staging: string
+  downloadBytes: number
+}
+export interface UpdateApplyResult { accepted: boolean; version: string; restarting: boolean }
+export interface UpdateStatus {
+  state: 'idle' | 'ready' | 'applying'
+  version: string
+  preparedAt: string
+}
 
 export class ApiError extends Error {
   constructor(public code: string, message: string, public status: number) {
@@ -143,9 +172,20 @@ export const api = {
     login: (username: string, password: string) => request<{ user: AuthUser }>('/api/auth/login', { method: 'POST', body: json({ username, password }) }),
     changePassword: (oldPassword: string, newPassword: string) => request<{ recoveryInvalidated?: boolean } | void>('/api/auth/password', { method: 'POST', body: json({ oldPassword, newPassword }) }),
     setPassword: (newPassword: string) => request<{ passwordConfigured: boolean }>('/api/auth/password', { method: 'POST', body: json({ newPassword }) }),
-    accountStatus: () => request<{ user: AuthUser; defaultPassword: boolean; passwordConfigured?: boolean; tokenGate?: boolean }>('/api/auth/me'),
+    accountStatus: () => request<{ user: AuthUser; defaultPassword: boolean; passwordNotice?: boolean; passwordConfigured?: boolean; tokenGate?: boolean }>('/api/auth/me'),
+    ackPasswordNotice: () => request<void>('/api/auth/password-notice', { method: 'POST' }),
     logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
     me: () => request<{ user: AuthUser; passwordConfigured?: boolean; tokenGate?: boolean }>('/api/auth/me'),
+  },
+  update: {
+    check: () => request<UpdateCheck>('/api/update/check'),
+    // 下载与校验全部由引擎完成：前端只发请求、只读摘要，绝不自行下载或解包更新包。
+    prepare: () => request<UpdatePrepareResult>('/api/update/prepare', { method: 'POST' }),
+    apply: () => request<UpdateApplyResult>('/api/update/apply', { method: 'POST' }),
+    status: () => request<UpdateStatus>('/api/update/status'),
+  },
+  system: {
+    version: () => request<{ version: string }>('/api/version'),
   },
   sessions: {
     list: (query: { q?: string; group?: string } = {}) => {
@@ -218,4 +258,3 @@ export const api = {
   },
   audit: { list: (limit = 50) => request<{ entries: AuditEntry[] }>(`/api/audit?limit=${encoded(String(limit))}`) },
 }
-

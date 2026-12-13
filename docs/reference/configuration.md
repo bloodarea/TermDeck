@@ -26,6 +26,7 @@ TermDeck **没有配置文件**，全部运行参数来自环境变量，在 `co
 | `TERMDECK_ADMIN_PASSWORD` | 首次初始化时管理员口令 | 未设置则随机生成 | 否 | 仅在首次启动生效；生成值会打印到 stdout 并写入文件 |
 | `TERMDECK_X11_DISPLAY` | X11 转发使用的显示地址覆盖值 | 未设置（回退到 `DISPLAY`） | 否 | 只在会话 `options.x11=true` 时才被读取 |
 | `TERMDECK_LAUNCH_TOKEN` | 设为 `0`/`off`/`false`/`no` 时关闭便捷模式的启动令牌门禁（`internal/api/launch_token.go`） | 未设置（启用） | 否 | 仅在「便捷模式 + DPAPI 可用 + 保险库已解锁 + 回环监听」时才有门禁可关 |
+| `TERMDECK_UPDATE_FEED` | 「检测更新」查询的发布源地址（`GET /api/update/check`） | 未设置（用项目自己的 GitHub Releases 列表） | 否 | 分支或内网部署可指向自己的清单；**只由后端读取**，前端不能传 URL |
 | `TERMDECK_NO_BROWSER` | 非空时启动不自动打开浏览器（`cmd/termdeck/main.go` 的 `announce`） | 未设置 | 否 | 开发期反复重启时使用 |
 | `TERMDECK_NO_PAUSE` | 非空时启动失败后不等待回车（`fatal`） | 未设置 | 否 | 只影响双击启动时的「按回车关闭」行为 |
 

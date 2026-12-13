@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -68,7 +69,18 @@ func TestHTTPBusinessChain(t *testing.T) {
 	call("GET", "/ws", "", nil, 401)
 	call("GET", "/api/auth/me", "", nil, 401)
 	call("GET", "/api/health", "", nil, 200)
-	call("GET", "/api/version", "", nil, 200)
+	// 「关于」等界面只从 /api/version 取版本号：这里钉住产品版本、数据库结构版本与外壳版本，
+	// 避免界面另写一份硬编码后随发版漂移，也保证更新前校验拿得到这三个值。
+	versionBody := call("GET", "/api/version", "", nil, 200).Body.String()
+	for _, want := range []string{
+		`"version":"` + Version + `"`,
+		fmt.Sprintf(`"dataVersion":%d`, store.SchemaVersion),
+		`"launcherVersion":`,
+	} {
+		if !strings.Contains(versionBody, want) {
+			t.Fatalf("/api/version missing %s: %s", want, versionBody)
+		}
+	}
 	call("POST", "/api/health", "", nil, 405)
 	call("GET", "/api/auth/bootstrap", "", nil, 200)
 	call("POST", "/api/auth/login", `{"username":"admin","password":"incorrect"}`, nil, 401)

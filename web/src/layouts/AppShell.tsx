@@ -39,19 +39,22 @@ export default function AppShell() {
   const navigate = useNavigate()
   const [authState, setAuthState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [authError, setAuthError] = useState('')
-  const [defaultPassword, setDefaultPassword] = useState(false)
+  const [passwordNotice, setPasswordNotice] = useState(false)
   useEffect(() => {
-    const updated = () => { setDefaultPassword(false); tdToast.dismiss('initial-password') }
+    const updated = () => { setPasswordNotice(false); tdToast.dismiss('initial-password') }
     window.addEventListener('termdeck:password-updated', updated)
     return () => window.removeEventListener('termdeck:password-updated', updated)
   }, [])
   // 初始口令提示：右上角常驻，只有点击「关闭」才消失（见 lib/toast.tsx sticky）。
+  // 「每个实例只提醒一次」由引擎侧内存标记保证：提示一渲染出来就 ack，
+  // 之后刷新页面、重开标签页都不再弹；引擎重启后标记复位才会重新提示。
   useEffect(() => {
-    if (!defaultPassword) return
+    if (!passwordNotice) return
     tdToast.sticky('initial-password', <span data-testid="account-default-password-notice">{t('当前为初始口令，请尽快在设置中修改')}</span>, {
       dismissLabel: <span data-testid="account-default-password-dismiss">{t('关闭')}</span>,
     })
-  }, [defaultPassword, t])
+    void api.auth.ackPasswordNotice().catch(() => { /* ack 失败只影响下次是否重复提示，不阻断界面。 */ })
+  }, [passwordNotice, t])
   const [authAttempt, setAuthAttempt] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT)
@@ -65,7 +68,7 @@ export default function AppShell() {
     // GET /api/auth/me 必须先于受保护列表请求；网络故障不是未登录。
     api.auth.accountStatus().then(async (account) => {
       if (!active) return
-      setDefaultPassword(account.defaultPassword === true)
+      setPasswordNotice(account.passwordNotice === true)
       setAuthState('ready')
       try { await refreshSessions() } catch { /* 列表错误由 store / 侧栏展示。 */ }
     }).catch((error: unknown) => {
