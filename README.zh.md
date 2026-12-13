@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="docs/assets/readme-banner.png" alt="TermDeck —— 在浏览器里运行的 SSH 工作台" width="100%">
 </p>
 
@@ -168,7 +168,7 @@ TermDeck-<版本>-Windows-x64\
 
 ## 当前状态
 
-版本 **0.2.0-alpha.1**：日常可用，但仍属 alpha。已知限制都是有意为之：
+版本 **0.2.0-alpha.2**：日常可用，但仍属 alpha。已知限制都是有意为之：
 
 - 以 Windows 为主。分发包是 Windows x64；本地终端和便捷模式的保险库都依赖 Windows 提供的能力。
 - 只有一个管理员账号，暂不支持多用户与权限分级。

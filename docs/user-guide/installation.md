@@ -1,6 +1,6 @@
-# 安装与部署
+﻿# 安装与部署
 
-文档语言：中文 ｜ 适用版本：`0.2.0-alpha.1` ｜ 适用平台：Windows 10 / 11 x64
+文档语言：中文 ｜ 适用版本：`0.2.0-alpha.2` ｜ 适用平台：Windows 10 / 11 x64
 
 TermDeck 是绿色版程序：**解压即用，不装东西，不写注册表**。程序由几个文件组成，数据落在一个本地目录里，整体可以放到 U 盘或任意盘符。
 
@@ -70,7 +70,7 @@ bin\
 
 ```powershell
 # 两个文件放在同一个目录，然后：
-(Get-FileHash .\TermDeck-0.2.0-alpha.1-Windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\TermDeck-0.2.0-alpha.2-Windows-x64.zip -Algorithm SHA256).Hash.ToLower()
 Get-Content .\SHA256SUMS
 ```
 

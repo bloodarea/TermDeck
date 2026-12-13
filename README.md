@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="docs/assets/readme-banner.png" alt="TermDeck — an SSH workspace that runs in your browser" width="100%">
 </p>
 
@@ -170,7 +170,7 @@ Detailed documents are written in Chinese; the README is the English entry point
 
 ## Status
 
-The current version is **0.2.0-alpha.1**: usable day to day, but still an alpha. Known limits, all of them deliberate:
+The current version is **0.2.0-alpha.2**: usable day to day, but still an alpha. Known limits, all of them deliberate:
 
 - Windows-first. The distributable package is Windows x64; the local terminal and the convenience vault mode rely on Windows facilities.
 - One administrator account. There is no multi-user mode or per-user permission model yet.
