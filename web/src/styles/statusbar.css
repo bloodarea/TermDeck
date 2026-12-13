@@ -1,0 +1,353 @@
+/* 终端状态栏及顶部连接灯条：四态呼吸灯体系，双主题复用语义令牌。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：
+    1. 状态栏固定 24px（含 2px 灯条）；灯条动画不得改变布局。
+    2. 扫光必须用 transform 位移（合成层），不得用 background-position 触发重绘。
+    3. 状态小圆点与灯条共用同一套 animation 时长/缓动，保持同频。
+    4. 所有动画必须尊重 prefers-reduced-motion。 */
+.terminal-pane-inner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.terminal-pane-inner > .terminal-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.status-bar {
+  /* 与上方 view-tabs 的 --sftp-tabs-height 保持一致，上下条对称 */
+  --statusbar-height: 37px;
+  --statusbar-light-height: 2px;
+  --statusbar-gap: 10px;
+  --statusbar-padding: 20px;
+  --statusbar-icon-size: 12px;
+  --statusbar-state-gap: 4px;
+
+  /* 四态主色（方案 §2） */
+  --statusbar-c-connected: #22c55e;
+  --statusbar-c-connecting: #06b6d4;
+  --statusbar-c-disconnected: #52525b;
+  --statusbar-c-error: #ef4444;
+
+  /* 四态周期与缓动（方案 §2） */
+  --statusbar-dur-connected: 4.5s;
+  --statusbar-dur-connecting: 1.6s;
+  --statusbar-dur-sweep: 1.4s;
+  --statusbar-dur-error: 2s;
+
+  position: relative;
+  display: flex;
+  flex: 0 0 var(--statusbar-height);
+  align-items: center;
+  gap: var(--statusbar-gap);
+  height: var(--statusbar-height);
+  min-width: 0;
+  /* 灯条绝对定位，不参与流；上下内边距对称，内容在 37px 内垂直居中 */
+  padding: var(--statusbar-light-height) var(--statusbar-padding);
+  /* 不能在这里 overflow:hidden —— 会连带裁掉灯条与小圆点的光晕，产生方形硬切痕迹。
+     水平溢出由子元素各自的 min-width:0 + text-overflow 控制。 */
+  overflow: visible;
+  background: var(--bg-panel);
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  line-height: 1;
+  white-space: nowrap;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  /* 状态切换时颜色与光晕平滑过渡，不生硬跳变（方案 §3.2） */
+  transition: background-color 0.4s ease;
+}
+
+/* ── 灯条本体 ───────────────────────────────────────────── */
+.status-bar-lightbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--statusbar-light-height);
+  /* 裁住「连接中」的扫光，防止其横向溢出到面板外 */
+  overflow: hidden;
+  pointer-events: none;
+  /* 状态切换时颜色、光晕、透明度平滑过渡 */
+  transition:
+    background-color 0.4s ease,
+    opacity 0.4s ease;
+}
+
+/* 灯条外发光：画在灯条下方、状态栏内部，用渐变而非 box-shadow，
+   这样不受灯条 overflow:hidden 影响，也不会出现矩形硬边。 */
+.status-bar-lightbar::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(var(--statusbar-light-height) + var(--statusbar-halo-height, 10px));
+  background: linear-gradient(
+    to bottom,
+    var(--statusbar-halo-color, transparent) 0%,
+    transparent 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.status-bar[data-status='connected'] { --statusbar-halo-color: rgba(34, 197, 94, 0.38); }
+.status-bar[data-status='connecting'] { --statusbar-halo-color: rgba(6, 182, 212, 0.32); }
+.status-bar[data-status='error'] { --statusbar-halo-color: rgba(239, 68, 68, 0.42); }
+.status-bar[data-status='connected'][data-latency='high'] { --statusbar-halo-color: rgba(245, 158, 11, 0.38); }
+
+.status-bar[data-status='connected'] .status-bar-lightbar::before,
+.status-bar[data-status='connecting'] .status-bar-lightbar::before,
+.status-bar[data-status='error'] .status-bar-lightbar::before,
+.status-bar[data-status='connected'][data-latency='high'] .status-bar-lightbar::before {
+  opacity: 1;
+}
+
+/* 1. 已连接：4.5s 极缓呼吸，主体常亮不熄灭 */
+.status-bar[data-status='connected'] .status-bar-lightbar {
+  background-color: var(--statusbar-c-connected);
+  animation: statusbar-breathe-connected var(--statusbar-dur-connected) ease-in-out infinite;
+}
+
+@keyframes statusbar-breathe-connected {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 2. 连接中：底色中速呼吸 + 柔光扫过 */
+.status-bar[data-status='connecting'] .status-bar-lightbar {
+  background-color: rgba(6, 182, 212, 0.35);
+  animation: statusbar-breathe-connecting var(--statusbar-dur-connecting) ease-in-out infinite;
+}
+
+.status-bar[data-status='connecting'] .status-bar-lightbar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.95), transparent);
+  /* 只用 transform 位移，走合成层，不触发回流（方案 §3.4） */
+  will-change: transform;
+  animation: statusbar-sweep-glow var(--statusbar-dur-sweep) cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes statusbar-breathe-connecting {
+  0%,
+  100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+
+@keyframes statusbar-sweep-glow {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+/* 3. 未连接：静默低亮，退居视觉后台 */
+.status-bar[data-status='disconnected'] .status-bar-lightbar {
+  background-color: var(--statusbar-c-disconnected);
+  opacity: 0.45;
+  box-shadow: none;
+  animation: none;
+}
+
+/* 4. 连接错误：双脉冲心跳呼吸 + 较强红色光晕 */
+.status-bar[data-status='error'] .status-bar-lightbar {
+  background-color: var(--statusbar-c-error);
+  animation: statusbar-breathe-error var(--statusbar-dur-error) ease-in-out infinite;
+}
+
+@keyframes statusbar-breathe-error {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  15%,
+  45% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0.55;
+  }
+}
+
+/* ── 状态区：小圆点与灯条同频呼吸（方案 §3.3）───────────── */
+.status-bar-state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--statusbar-state-gap);
+  color: var(--statusbar-state-color, var(--text-tertiary));
+  transition: color 0.4s ease;
+}
+
+.status-bar[data-status='connected'] { --statusbar-state-color: var(--statusbar-c-connected); }
+.status-bar[data-status='connecting'] { --statusbar-state-color: var(--statusbar-c-connecting); }
+.status-bar[data-status='error'] { --statusbar-state-color: var(--statusbar-c-error); }
+
+.status-bar-indicator {
+  position: relative;
+  display: inline-flex;
+  width: var(--statusbar-icon-size);
+  height: var(--statusbar-icon-size);
+  align-items: center;
+  justify-content: center;
+  /* 圆形光晕用 radial-gradient 画在伪元素上，避免 box-shadow 在方形容器上留下矩形硬边 */
+  border-radius: 50%;
+  isolation: isolate;
+}
+
+.status-bar-indicator svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: visible;
+}
+
+/* 圆形光晕：始终以圆点为中心径向扩散，不会出现方形切边 */
+.status-bar-indicator::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--statusbar-glow-spread, 3px));
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    var(--statusbar-glow-color, transparent) 0%,
+    transparent 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.status-bar[data-status='connected'] { --statusbar-glow-color: rgba(34, 197, 94, 0.55); }
+.status-bar[data-status='connecting'] { --statusbar-glow-color: rgba(6, 182, 212, 0.55); }
+.status-bar[data-status='error'] { --statusbar-glow-color: rgba(239, 68, 68, 0.6); }
+.status-bar[data-status='connected'][data-latency='high'] { --statusbar-glow-color: rgba(245, 158, 11, 0.55); }
+
+.status-bar[data-status='connected'] .status-bar-indicator::after,
+.status-bar[data-status='connecting'] .status-bar-indicator::after,
+.status-bar[data-status='error'] .status-bar-indicator::after,
+.status-bar[data-status='connected'][data-latency='high'] .status-bar-indicator::after {
+  opacity: 1;
+  animation: statusbar-glow-pulse var(--statusbar-dur-connected) ease-in-out infinite;
+}
+
+@keyframes statusbar-glow-pulse {
+  0%,
+  100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+/* 圆点复用灯条完全一致的时长与缓动，实现视觉同频；只改颜色与透明度，不动 transform，
+   避免与光晕的 scale 动画互相覆盖。 */
+.status-bar[data-status='connected'] .status-bar-indicator {
+  animation: statusbar-dot-breathe var(--statusbar-dur-connected) ease-in-out infinite;
+}
+
+.status-bar[data-status='error'] .status-bar-indicator {
+  animation: statusbar-dot-breathe var(--statusbar-dur-error) ease-in-out infinite;
+}
+
+@keyframes statusbar-dot-breathe {
+  0%,
+  100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+/* 连接中：图标旋转 + 与底色呼吸同频的轻微明暗 */
+.status-bar[data-status='connecting'] .status-bar-indicator {
+  animation:
+    statusbar-spin 1s linear infinite,
+    statusbar-breathe-connecting var(--statusbar-dur-connecting) ease-in-out infinite;
+}
+
+@keyframes statusbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── 中部连接信息与右侧提示 ───────────────────────────── */
+.status-bar-info {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+}
+
+.status-bar-hint {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+button.status-bar-hint:hover { color: var(--primary); }
+button.status-bar-hint:focus-visible {
+  outline: var(--statusbar-light-height) solid var(--primary);
+  outline-offset: var(--statusbar-light-height);
+}
+
+/* 高延迟预警：已连接但延迟 > 300ms 时转琥珀黄慢呼吸（方案 §5） */
+.status-bar[data-status='connected'][data-latency='high'] {
+  --statusbar-state-color: #f59e0b;
+}
+
+.status-bar[data-status='connected'][data-latency='high'] .status-bar-lightbar {
+  background-color: #f59e0b;
+  animation: statusbar-breathe-high-latency var(--statusbar-dur-connected) ease-in-out infinite;
+}
+
+@keyframes statusbar-breathe-high-latency {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ── 无障碍：减弱动态效果时降级为静态常亮色条 ─────────── */
+@media (prefers-reduced-motion: reduce) {
+  .status-bar-lightbar,
+  .status-bar-lightbar::after,
+  .status-bar-indicator {
+    animation: none !important;
+    will-change: auto;
+  }
+
+  .status-bar[data-status='connected'] .status-bar-lightbar {
+    background-color: var(--statusbar-c-connected);
+    opacity: 1;
+  }
+
+  .status-bar[data-status='connecting'] .status-bar-lightbar {
+    background-color: var(--statusbar-c-connecting);
+  }
+
+  .status-bar[data-status='error'] .status-bar-lightbar {
+    background-color: var(--statusbar-c-error);
+    opacity: 1;
+  }
+}

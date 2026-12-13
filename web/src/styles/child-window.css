@@ -1,0 +1,63 @@
+/* 「子窗口打开」模态框：应用内浮层，不是浏览器新窗口。
+   动画完全复用全局模态契约（.modal-mask / .modal / is-closing / @starting-style），
+   本文件只定义尺寸与内部布局，不写 keyframes。 */
+
+/* 尺寸锁定，避免不同会话切换时抖动；遮罩与过渡由 .modal-mask / .modal 提供。
+   必须用 .modal.child-window 提高优先级，否则会被 .modal.ssh-session-modal 的
+   --session-modal-width（750px）覆盖成竖长条。终端是横向内容，宽必须大于高。 */
+.modal.child-window {
+  /* 终端是横向内容：宽必须明显大于高。
+     必须用 .modal.child-window 提高优先级，否则会被
+     .modal.ssh-session-modal 的 --session-modal-width(750px) 覆盖成竖长条。 */
+  width: min(1400px, calc(100vw - var(--modal-viewport-gap)));
+  height: min(780px, calc(100vh - var(--modal-viewport-gap)));
+  max-height: none;
+}
+
+.child-window-head {
+  display: flex;
+  flex: 0 0 34px;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-split);
+  background: var(--bg-sider);
+  border-radius: var(--radius-modal) var(--radius-modal) 0 0;
+}
+
+.child-window-head h2 {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.child-window-close {
+  display: grid;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.child-window-close:hover { background: var(--bg-row-hover); color: var(--text-primary); }
+
+/* 模态框内的终端区：撑满剩余高度，内部布局与主界面一致 */
+.child-window-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}

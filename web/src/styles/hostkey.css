@@ -1,0 +1,19 @@
+/* 主机密钥确认与测试反馈：复用 modal 契约，所有颜色跟随主题令牌。 */
+.hostkey-mask { --modal-z-index: 1100; }
+.hostkey-dialog { --modal-width: 560px; }
+.hostkey-body { gap: 16px; }
+.hostkey-body p { margin: 0; line-height: 1.6; }
+.hostkey-warning,
+.hostkey-dialog [data-testid='hostkey-changed-title'] { color: var(--danger); }
+.hostkey-details { margin: 0; padding: 12px; border: 1px solid var(--border-split); border-radius: var(--radius-base); background: var(--bg-panel); }
+.hostkey-details > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; padding: 4px 0; }
+.hostkey-details dt { color: var(--text-secondary); }
+.hostkey-details dd { margin: 0; overflow-wrap: anywhere; }
+.hostkey-fingerprint { font-family: var(--font-mono); user-select: text; }
+.hostkey-actions { flex-wrap: wrap; margin-top: 0; }
+.hostkey-replace { border-color: var(--danger); background: var(--danger); }
+.hostkey-replace:hover:not(:disabled),
+.hostkey-replace:focus-visible { border-color: var(--danger-hover); background: var(--danger-hover); }
+.session-test-result,
+.session-test-feedback { margin: 8px 0; overflow-wrap: anywhere; font-size: var(--font-size-sm); line-height: 1.5; }
+.session-test-result { color: var(--success); }

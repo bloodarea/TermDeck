@@ -1,0 +1,336 @@
+/* 服务器信息侧栏：贴在终端区右侧、状态栏之上，宽 320px。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：不得覆盖底部状态栏（bottom 需避开 --statusbar-height）。 */
+
+.server-info-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  /* 必须让出底部状态栏高度，否则会盖住状态条（跟随 --statusbar-height 变化） */
+  /* 状态栏实测 37px（与 --statusbar-height 同值，但该变量在 statusbar.css 局部作用域） */
+  bottom: 37px;
+  z-index: 30;
+  /* 从右侧滑入 + 淡入 */
+  animation: server-info-in var(--duration-popup-in) var(--ease-popup) both;
+  will-change: transform;
+  display: flex;
+  width: 380px;
+  flex-direction: column;
+  border-left: 1px solid var(--border-split);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 28%);
+}
+
+.server-info-head {
+  display: flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border-split);
+}
+
+.server-info-title { overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+
+.server-info-close {
+  display: grid;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-base);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.server-info-close:hover { background: var(--bg-row-hover); color: var(--text-primary); }
+
+.server-info-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+
+.server-info-table-wrap { overflow-x: auto; }
+
+.server-info-uptime { margin: 0 0 8px; color: var(--text-secondary); }
+
+.server-info-rate { display: flex; gap: 14px; margin: 0 0 14px; font-size: 12px; }
+.server-info-down { color: var(--statusbar-c-connected, #22c55e); }
+.server-info-up { color: var(--statusbar-c-connected, #22c55e); }
+
+.server-info-meter { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.server-info-meter-label { flex: 0 0 34px; color: var(--text-secondary); }
+.server-info-bar { flex: 1; height: 8px; border-radius: 4px; background: var(--bg-input); overflow: hidden; }
+.server-info-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--primary); }
+.server-info-meter-value { flex: 0 0 40px; text-align: right; font-size: 12px; }
+
+.server-info-section { margin: 16px 0 8px; font-size: 13px; font-weight: 600; }
+
+.server-info-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.server-info-table { table-layout: fixed; }
+.server-info-table th,
+.server-info-table td { padding: 4px 5px; border-bottom: 1px solid var(--border-split); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-info-table th { color: var(--text-secondary); font-weight: 500; }
+.server-info-table th:nth-child(1) { width: 30%; }
+.server-info-table th:nth-child(2) { width: 12%; }
+.server-info-table th:nth-child(3) { width: 12%; }
+.server-info-table th:nth-child(4) { width: 12%; }
+.server-info-table th:nth-child(5) { width: 11%; }
+.server-info-table th:nth-child(6) { width: 23%; }
+.server-info-table td:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+/* ── 状态栏右侧工具组 ── */
+.status-bar-spacer { flex: 1 1 auto; min-width: 8px; }
+
+/* 批量输入 / 快捷命令：文本输入框（落在状态栏的输入位，不是按钮） */
+.status-bar-field {
+  flex: 0 1 180px;
+  min-width: 96px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1;
+}
+
+.status-bar-field::placeholder { color: var(--text-secondary); }
+.status-bar-field:hover { border-color: var(--text-secondary); }
+.status-bar-field:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; border-color: var(--primary); }
+
+/* 编码选择与右侧读数之间留出安全间距：即使读数从 x.x% 涨到 xx.x%，也不会挤压左侧 */
+/* 编码组合框：深色下拉。
+   触发器无边框，展开后浮出深色面板，选中项浅蓝底 + 深色文字。 */
+.status-bar-combo {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-right: 16px;
+}
+
+.status-bar-combo-trigger {
+  display: inline-flex;
+  min-width: 96px;
+  height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 6px 0 8px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--duration-base) var(--ease-base), color var(--duration-base) var(--ease-base);
+}
+
+/* 触发器内的当前编码名超长时同样省略 */
+.status-bar-combo-trigger > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-bar-combo-trigger:hover { background: var(--bg-row-hover); color: var(--text-primary); }
+.status-bar-combo-trigger[aria-expanded='true'] { border-color: var(--border); color: var(--text-primary); }
+
+/* 折叠箭头：CSS 三角，展开时翻转 */
+.status-bar-combo-caret {
+  width: 0;
+  height: 0;
+  border-top: 4px solid currentColor;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+  transition: transform var(--duration-base) var(--ease-base);
+}
+
+.status-bar-combo-caret.is-open { transform: rotate(180deg); }
+
+/* 下拉列表：深色面板，向上弹出（状态栏贴底） */
+.status-bar-combo-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 60;
+  display: flex;
+  width: 100%;
+  max-height: 208px;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px 0;
+  /* 只允许纵向滚动；横向一律不出现滚动条，超长文本用省略号 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border-split);
+  border-radius: 4px;
+  background: var(--bg-modal);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 40%);
+  animation: status-bar-combo-list-in var(--duration-popup-in) var(--ease-popup) both;
+}
+
+.status-bar-combo-option {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1.2;
+  text-align: left;
+  /* 超长名称省略为 ...，完整名通过 title 在悬浮时显示 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 悬停/键盘移动：淡底 */
+.status-bar-combo-option.is-active { background: var(--bg-row-hover); }
+
+/* 当前选中：浅蓝底 + 深色文字 */
+.status-bar-combo-option.is-selected {
+  background: #9ecbff;
+  color: #10233b;
+}
+
+.status-bar-combo-option.is-selected.is-active { background: #8bc0ff; }
+
+.status-bar-metrics {
+  display: inline-flex;
+  flex: 0 0 260px;
+  width: 260px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* 延迟读数与 CPU/RAM 并排，都在最右侧 */
+.status-bar-latency {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: default;
+}
+
+button.status-bar-latency { cursor: pointer; }
+button.status-bar-latency:hover { color: var(--text-primary); }
+
+.status-bar-cpuram { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 10px; }
+
+/* 读数预留固定宽度，避免 x.x% ↔ xx.x% 变化时推挤左侧元素。
+   最坏情况是「100.0%」= 6 字符 + 「CPU: 」前缀，故整块按最大宽度固定。 */
+.status-bar-cpuram > span {
+  display: inline-block;
+  /* 「CPU: 100.0%」最宽 —— 用 ch 固定，不再随数值变化 */
+  width: 10.5ch;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* 延迟读数同样固定宽度（最坏 「9999ms」） */
+.status-bar-latency {
+  display: inline-block;
+  width: 6.5ch;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* 回车后的轻提示 */
+.status-bar-toast {
+  flex: 0 0 auto;
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--statusbar-c-connected, #22c55e);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-bar-server-toggle {
+  display: grid;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.status-bar-server-toggle:hover { background: var(--bg-row-hover); color: var(--text-primary); }
+.status-bar-server-toggle[aria-expanded='true'] { color: var(--primary); }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* status-bar-combo-list 淡入：轻微上移 + 淡入，避免生硬弹出 */
+@keyframes status-bar-combo-list-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 尊重系统「减少动态效果」偏好：关闭浮层淡入 */
+@media (prefers-reduced-motion: reduce) {
+  .status-bar-combo-list { animation: none; }
+}
+
+/* 关闭时整块滑回右侧（推拉观感的收尾） */
+.server-info-panel.is-closing {
+  animation: server-info-out var(--duration-popup-in) var(--ease-popup) both;
+}
+
+/* server-info-in：整块从右侧滑入（推拉观感）。
+   不做透明度渐变 —— 面板是实体侧栏，淡入会显得发虚；
+   用 translateX(100%) 从视口右侧整块推进来，观感上像把终端挤开。 */
+@keyframes server-info-in {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+
+@keyframes server-info-out {
+  from { transform: translateX(0); }
+  to   { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-info-panel,
+  .server-info-panel.is-closing { animation: none; }
+}

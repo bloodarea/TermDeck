@@ -1,0 +1,37 @@
+/* 会话操作的右下角通知（placement: bottomRight）。 */
+/* 右下角通知：固定右下角（placement: bottomRight） */
+.session-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 53px;
+  z-index: 3100;
+  display: flex;
+  min-width: 220px;
+  max-width: 360px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  border-left: 3px solid var(--primary);
+  background: var(--bg-modal);
+  box-shadow: 2px 2px 8px 0 rgba(0, 0, 0, 0.3);
+  color: var(--text-primary);
+  font-size: 12px;
+  animation: session-notice-in var(--duration-popup-in) var(--ease-popup) both;
+}
+
+.session-notice strong { font-weight: 500; }
+.session-notice span { color: var(--text-secondary); }
+.session-notice.is-success { border-left-color: var(--success); }
+.session-notice.is-error { border-left-color: var(--danger); }
+
+@keyframes session-notice-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-notice { animation: none; }
+  .session-edit-switch,
+  .session-edit-switch > span { transition: none; }
+}

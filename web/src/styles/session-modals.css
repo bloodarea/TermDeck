@@ -1,0 +1,290 @@
+/* Telnet / 串口弹窗：独立覆盖共享外壳，复刻实测 800px / 24 栅格。 */
+/* 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。 */
+.protocol-modal-mask {
+  --modal-width: 800px;
+  --modal-control-height: 32px;
+  --protocol-primary: var(--primary);
+  /* 文字与输入底色必须跟随主题，不得写死深色 */
+  --protocol-text: var(--text-primary);
+  --protocol-input: var(--bg-input);
+}
+
+.protocol-modal-mask > .modal.session-creation-modal {
+  box-sizing: border-box;
+  position: relative;
+  flex: 0 0 800px;
+  width: 800px;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bg-modal);
+  color: var(--protocol-text);
+}
+
+.protocol-modal-mask > .telnet-session-modal { height: 472px; }
+.protocol-modal-mask > .serial-session-modal { height: auto; }
+
+.session-creation-modal .modal-header {
+  box-sizing: border-box;
+  position: relative;
+  height: 39px;
+  min-height: 39px;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--bg-modal);
+}
+
+.session-creation-modal .modal-header h2 {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 25px;
+  text-align: left;
+}
+
+.session-creation-modal .session-modal-close {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: flex;
+  width: 39px;
+  height: 39px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.session-creation-modal .session-modal-close:hover,
+.session-creation-modal .session-modal-close:focus-visible { background: var(--bg-row-hover); }
+
+.session-creation-modal .protocol-modal-body {
+  display: block;
+  flex: 1 0 auto;
+  overflow: visible;
+  padding: 0;
+}
+
+/* 39 header + 20 top space + 333 fields + 80 footer = 472. */
+.session-creation-modal .session-protocol-grid { display: flow-root; padding-top: 20px; }
+.session-creation-modal .session-protocol-pair {
+  display: grid;
+  grid-template-columns: 33px 367px 367px 33px;
+  height: 50px;
+}
+.session-creation-modal .session-protocol-pair > :first-child { grid-column: 2; }
+.session-creation-modal .session-protocol-pair > :nth-child(2) { grid-column: 3; }
+
+.session-creation-modal .session-protocol-field {
+  position: relative;
+  display: grid;
+  grid-template-columns: 107px 244px;
+  grid-template-rows: 40px;
+  align-items: start;
+  gap: 0;
+  height: 40px;
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.session-creation-modal .session-protocol-field > label {
+  box-sizing: border-box;
+  display: flex;
+  height: 39px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 8px 0 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  line-height: 22px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.session-creation-modal .session-protocol-required {
+  margin-right: 4px;
+  color: #f5222d;
+  font-family: SimSun, sans-serif;
+}
+
+.session-creation-modal .session-protocol-field > .session-modal-control,
+.session-creation-modal .session-protocol-select-wrap { margin-top: 4px; }
+
+/* 表单控件统一继承 modal.css 的 .session-modal-control 标准样式
+   （32px 高 / 1px 边框 / 4px 圆角 / 12px 字号 / 2px 8px 内边距）。
+   此处只限定宽度，不再覆盖边框、圆角、字号与内边距 —— 之前覆盖成
+   border:1px solid transparent + radius:2px + font-size:14px，导致
+   Telnet/串口 与 SSH 弹窗外观不一致且看似没有边框。 */
+.session-creation-modal .session-modal-control {
+  box-sizing: border-box;
+  width: 244px;
+}
+.session-creation-modal .session-protocol-select-wrap {
+  position: relative;
+  display: block;
+  width: 244px;
+  height: 32px;
+}
+.session-creation-modal .session-protocol-select-wrap .session-modal-control {
+  appearance: none;
+  padding-right: 28px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.session-creation-modal .session-protocol-device-wrap .session-modal-control { cursor: text; }
+.session-creation-modal .session-protocol-device-wrap input::-webkit-calendar-picker-indicator { opacity: 0; }
+.session-creation-modal .session-protocol-select-arrow {
+  position: absolute;
+  top: 14px;
+  right: 11px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid #b1b1b1;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+  pointer-events: none;
+}
+.session-creation-modal select.session-modal-control { color-scheme: dark; }
+.session-creation-modal select.session-modal-control option { background: var(--bg-input); color: var(--text-primary); }
+
+.session-creation-modal .session-protocol-switch {
+  position: relative;
+  display: block;
+  width: 44px;
+  height: 22px;
+  margin: 9px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--duration-base) var(--ease-base);
+}
+.session-creation-modal .session-protocol-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 20%);
+  transition: transform var(--duration-base) var(--ease-base);
+}
+.session-creation-modal .session-protocol-switch[aria-checked='true'] { background: rgb(24, 144, 255); }
+.session-creation-modal .session-protocol-switch[aria-checked='true'] > span { transform: translateX(22px); }
+.session-creation-modal .session-protocol-switch:focus-visible { outline: 1px solid #1890ff; outline-offset: 2px; }
+
+.session-creation-modal .session-protocol-description {
+  grid-template-columns: 139px 528px;
+  grid-template-rows: 73px;
+  width: 667px;
+  height: 73px;
+  margin: 0 0 10px;
+}
+.session-creation-modal .session-protocol-description > .session-modal-remark-textarea {
+  width: 528px;
+  height: 73px;
+  margin-top: 0;
+  resize: none;
+}
+.session-creation-modal .session-modal-error {
+  position: absolute;
+  z-index: 1;
+  top: 35px;
+  left: 107px;
+  margin: 0;
+  color: #f5222d;
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.session-creation-modal .session-protocol-footer {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  width: 800px;
+  height: 80px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+}
+.session-creation-modal .session-protocol-actions { display: flex; align-items: center; gap: 7px; }
+.session-creation-modal .session-modal-button {
+  box-sizing: border-box;
+  width: 100px;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 11px;
+  border: 1px solid #1890ff;
+  border-radius: 4px;
+  background: #1890ff;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 30px;
+  cursor: pointer;
+}
+.session-creation-modal .session-modal-button:hover,
+.session-creation-modal .session-modal-button:focus-visible {
+  border-color: #40a9ff;
+  background: #40a9ff;
+  outline: none;
+}
+.session-creation-modal .session-protocol-cancel { background: transparent; color: #1890ff; }
+.session-creation-modal .session-protocol-cancel:hover,
+.session-creation-modal .session-protocol-cancel:focus-visible { background: transparent; color: #40a9ff; }
+.session-creation-modal .session-protocol-connect { position: relative; display: flex; width: 100px; height: 32px; }
+.session-creation-modal .session-protocol-connect-main { width: 68px; border-radius: 4px 0 0 4px; }
+.session-creation-modal .session-protocol-connect-trigger { width: 32px; padding: 0; border-left-color: rgb(255 255 255 / 25%); border-radius: 0 4px 4px 0; }
+.session-creation-modal .session-protocol-connect-menu {
+  position: absolute;
+  bottom: 39px;
+  left: 0;
+  z-index: 5;
+  min-width: 128px;
+  padding: 4px 0;
+  border-radius: 4px;
+  background: var(--bg-row-hover);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 35%);
+}
+.session-creation-modal .session-protocol-connect-menu > button {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  color: var(--text-primary);
+  font-size: 14px;
+  text-align: left;
+}
+.session-creation-modal .session-protocol-connect-menu > button:hover,
+.session-creation-modal .session-protocol-connect-menu > button:focus-visible { background: #444444; outline: none; }
+.session-creation-modal .session-protocol-status {
+  position: absolute;
+  z-index: 6;
+  bottom: 80px;
+  left: 139px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 2px;
+  background: var(--bg-row-hover);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+/* Fixed 800px content remains measurable; smaller viewports scroll the mask. */
+@media (max-width: 831px) {
+  .protocol-modal-mask { justify-content: flex-start; }
+}
+@media (max-height: 654px) {
+  .protocol-modal-mask { align-items: flex-start; }
+}
+
+/* Preserve the shared entry / exit timing and inert portal contract. */
+.protocol-modal-mask.is-closing { pointer-events: none; }
+@starting-style {
+  .protocol-modal-mask,
+  .protocol-modal-mask > .session-creation-modal { opacity: 0; }
+}

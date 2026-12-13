@@ -1,0 +1,154 @@
+/* 四个帮助对话框共用的容器、表单与正文样式。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：颜色继承双主题令牌；尺寸令牌仅作用于帮助浮层，不修改标题栏。 */
+.td-dialog-mask {
+  opacity: 1;
+  transition: opacity var(--duration-modal-in) ease-out;
+  transition-behavior: allow-discrete;
+  --td-dialog-width: 620px;
+  --td-dialog-inset: 24px;
+  --td-dialog-gap: 12px;
+  --td-dialog-control: 32px;
+  --td-dialog-border: 1px;
+  --td-dialog-focus: 2px;
+  --td-dialog-heading: 20px;
+  --td-dialog-subheading: 16px;
+  --td-dialog-textarea-height: 120px;
+  --td-dialog-success-icon: 48px;
+  --td-dialog-max-height: 80dvh;
+  --td-dialog-overlay-opacity: 60%;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: var(--td-dialog-inset);
+  background: color-mix(in srgb, var(--bg-sider) var(--td-dialog-overlay-opacity), transparent);
+  -webkit-app-region: no-drag;
+}
+
+.td-dialog {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity var(--duration-modal-in) var(--ease-modal-in), transform var(--duration-modal-in) var(--ease-modal-in);
+  transition-behavior: allow-discrete;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(var(--td-dialog-width), 100%);
+  max-height: var(--td-dialog-max-height);
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-modal);
+  border: var(--td-dialog-border) solid var(--border-split);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+}
+
+.td-dialog-mask.is-closing {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--duration-modal-out);
+  transition-timing-function: var(--ease-modal-out);
+}
+
+.td-dialog-mask.is-closing > .td-dialog {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: var(--duration-modal-out);
+  transition-timing-function: var(--ease-modal-out);
+}
+
+@starting-style {
+  .td-dialog-mask { opacity: 0; }
+  .td-dialog { opacity: 0; transform: scale(0.96); }
+}
+
+.td-dialog-header,
+.td-dialog-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--td-dialog-gap);
+  padding: var(--td-dialog-gap) var(--td-dialog-inset);
+}
+.td-dialog-header { justify-content: space-between; border-bottom: var(--td-dialog-border) solid var(--border-split); }
+.td-dialog-header h2 { margin: 0; font-size: var(--td-dialog-subheading); }
+.td-dialog-footer { justify-content: flex-end; border-top: var(--td-dialog-border) solid var(--border-split); }
+.td-dialog-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--td-dialog-control);
+  width: var(--td-dialog-control);
+  height: var(--td-dialog-control);
+  color: var(--text-secondary);
+  border-radius: var(--radius-base);
+  cursor: pointer;
+}
+.td-dialog-close:hover, .td-dialog-button:hover { background: var(--bg-row-hover); }
+.td-dialog :focus-visible { outline: var(--td-dialog-focus) solid var(--primary); outline-offset: calc(-1 * var(--td-dialog-focus)); }
+
+.td-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--td-dialog-inset);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.td-dialog-body h3 { margin: 0 0 var(--td-dialog-gap); color: var(--text-primary); font-size: var(--td-dialog-subheading); }
+.td-dialog-body p { margin: 0 0 var(--td-dialog-inset); }
+.td-dialog-body p:last-child { margin-bottom: 0; }
+.td-dialog small { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.td-dialog-brand { display: flex; flex-direction: column; align-items: center; gap: var(--td-dialog-gap); text-align: center; }
+.td-dialog-logo { border-radius: var(--radius-base); }
+.td-dialog-brand h3 { font-size: var(--td-dialog-heading); }
+.td-dialog-brand h3, .td-dialog-brand p { margin: 0; }
+.td-dialog-license { width: 100%; text-align: center; max-height: calc(6 * var(--td-dialog-inset)); overflow: auto; }
+.td-dialog-license p { color: var(--text-secondary); font-size: var(--font-size-sm); text-align: left; }
+.td-dialog-link { padding: var(--radius-base); color: var(--primary); cursor: pointer; font-size: var(--font-size-base); }
+.td-dialog-link:hover { color: var(--primary-hover); text-decoration: underline; }
+.td-dialog-button { min-height: var(--td-dialog-control); padding: var(--radius-base) var(--td-dialog-gap); border: var(--td-dialog-border) solid var(--border); border-radius: var(--radius-base); color: var(--text-primary); background: var(--bg-modal); cursor: pointer; font-size: var(--font-size-base); }
+.td-dialog-button-primary { border-color: var(--primary); background: var(--primary-bg-weak); }
+.td-dialog-button-primary:hover { border-color: var(--primary-hover); background: var(--bg-row-hover); }
+
+.td-dialog-shortcuts { width: 100%; border-collapse: collapse; text-align: left; }
+.td-dialog-shortcuts th, .td-dialog-shortcuts td { padding: var(--td-dialog-gap) var(--radius-base); border-bottom: var(--td-dialog-border) solid var(--border-split); vertical-align: top; }
+.td-dialog-shortcuts th { color: var(--text-primary); font-weight: normal; }
+.td-dialog-shortcuts thead th { font-weight: bold; }
+.td-dialog-shortcuts kbd { font-family: var(--font-mono); color: var(--text-primary); }
+.td-dialog-privacy-section + .td-dialog-privacy-section { margin-top: var(--td-dialog-inset); }
+.td-dialog-sr-only { position: absolute; width: var(--td-dialog-border); height: var(--td-dialog-border); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.td-dialog-form { display: flex; flex-direction: column; gap: var(--td-dialog-gap); }
+.td-dialog-field { display: flex; flex-direction: column; gap: var(--radius-base); }
+.td-dialog-field > label { color: var(--text-primary); }
+.td-dialog-required { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.td-dialog-field input:not([type='checkbox']), .td-dialog-field select, .td-dialog-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--td-dialog-control);
+  padding: var(--radius-base) var(--td-dialog-gap);
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: var(--td-dialog-border) solid var(--border);
+  border-radius: var(--radius-base);
+  font: inherit;
+}
+.td-dialog-field textarea { min-height: var(--td-dialog-textarea-height); resize: vertical; }
+.td-dialog-field input::placeholder, .td-dialog-field textarea::placeholder { color: var(--text-secondary); opacity: 1; }
+.td-dialog-field [aria-invalid='true'] { border-color: var(--danger); }
+.td-dialog-checkbox { display: flex; align-items: center; gap: var(--radius-base); cursor: pointer; }
+.td-dialog-checkbox input { accent-color: var(--primary); }
+.td-dialog-form .td-dialog-error { margin: 0; color: var(--danger); font-size: var(--font-size-sm); }
+.td-dialog-form .td-dialog-notice { margin: 0; font-size: var(--font-size-sm); }
+.td-dialog-success { padding: var(--td-dialog-inset) 0; text-align: center; }
+.td-dialog-success-icon { display: block; margin-bottom: var(--td-dialog-gap); font-size: var(--td-dialog-success-icon); color: var(--success); }

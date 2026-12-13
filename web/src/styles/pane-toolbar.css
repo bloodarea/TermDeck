@@ -1,0 +1,181 @@
+/* 终端工具栏：两处独立行内元素（标签栏行最右的最大化 + SSH/SFTP 行最右的六个功能图标）。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：
+    1. 不是浮动层。原软件实测：最大化在标签栏行（y≈49），功能图标在视图切换行（y≈82）。
+    2. 图标 18×18，点击区 28×28，相邻图标中心距 34px（即 gap 6px + 28px 按钮）。
+    3. hover 只改颜色与淡背景，不做位移，避免行高抖动。 */
+
+/* 工具栏图标的悬浮/选中底色：圆角矩形，不用浮动提示框 */
+:root {
+  --pane-icon-hover-bg: rgba(255, 255, 255, 0.10);
+  --pane-group-hover-bg: rgba(255, 255, 255, 0.06);
+  --pane-icon-active-bg: rgba(24, 144, 255, 0.18);
+  --pane-icon-active-fg: #1890ff;
+}
+
+[data-theme='light'] {
+  --pane-icon-hover-bg: rgba(0, 0, 0, 0.06);
+  --pane-group-hover-bg: rgba(0, 0, 0, 0.04);
+  --pane-icon-active-bg: rgba(24, 144, 255, 0.14);
+  --pane-icon-active-fg: #1677ff;
+}
+
+/* ── 标签栏行最右的最大化 ── */
+.pane-maximize-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-base);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--duration-base) var(--ease-base), color var(--duration-base) var(--ease-base);
+}
+
+/* 悬浮与选中都用圆角矩形底，不使用浮动提示框 */
+.pane-maximize-button:hover { background: var(--pane-icon-hover-bg); color: var(--text-primary); }
+.pane-maximize-button:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
+.pane-maximize-button[aria-pressed='true'] { background: var(--pane-icon-active-bg); color: var(--pane-icon-active-fg); }
+
+/* ── 视图切换行最右的六个功能图标 ── */
+.pane-action-icons {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 4px;
+  /* 整组悬浮：鼠标移入时容器自身浮出一块圆角矩形，再叠加单个按钮的 hover 高亮 */
+  border-radius: 6px;
+  transition: background var(--duration-base) var(--ease-base), box-shadow var(--duration-base) var(--ease-base);
+}
+
+/* 整组浮层：鼠标进入图标区即出现，移出后淡出 */
+.pane-action-icons:hover {
+  background: var(--pane-group-hover-bg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+}
+
+/* 单个按钮的悬浮/选中在其上叠加，形成「组浮层 + 项高亮」两级层次 */
+.pane-action-icons:hover .pane-action-button:not([aria-pressed='true']):hover {
+  background: var(--pane-icon-hover-bg);
+}
+
+.pane-action-button {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-base);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--duration-base) var(--ease-base), color var(--duration-base) var(--ease-base);
+}
+
+.pane-action-button:hover { background: var(--pane-icon-hover-bg); color: var(--text-primary); }
+.pane-action-button:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
+.pane-action-button[aria-pressed='true'] { background: var(--pane-icon-active-bg); color: var(--pane-icon-active-fg); }
+
+/* 传输入口：图标 + 右上角计数角标（无任务时不显示角标） */
+.pane-action-transfer { position: relative; }
+
+.pane-action-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 18px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--primary);
+  color: var(--text-on-primary);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ── 搜索条：挂在视图切换行下方，高 36px ── */
+.pane-toolbar-search-bar {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-split);
+  background: var(--bg-panel);
+}
+
+.pane-toolbar-search-bar > input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-base);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+}
+
+.pane-toolbar-search-bar > input:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+
+.pane-toolbar-search-bar > button {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-base);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.pane-toolbar-search-bar > button:hover { background: var(--bg-row-hover); color: var(--text-primary); }
+
+/* ── 内容区包裹层：必须撑满，否则状态栏会被顶到中间 ──
+   雷点：T-95 移入此 div 时漏了样式，默认 flex:0 1 auto 导致高度塌到内容高度，
+   底部状态栏因此浮在面板中部而不是贴底。 */
+.terminal-view-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.terminal-view-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.terminal-view-content[hidden] { display: none; }
+
+/* ── 最大化态：改为打开一个独立的最大化标签页（见 store.openMaximizedTab）──
+   不再就地放大，避免遮挡标签栏与状态栏。 */
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-maximize-button,
+  .pane-action-button { transition: none; }
+}

@@ -1,0 +1,131 @@
+/* 首页纵向品牌、双按钮和底部空占位，对照实测 quick-entry。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：956px 内容高度时品牌 top=353px、按钮 top=489px；广告只留空位。 */
+.quick-entry {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 70px;
+  color: var(--text-primary);
+  background: transparent;
+}
+
+/* 品牌区与按钮组必须共用同一水平居中轴：两者都是 430px 宽的居中块 */
+.quick-entry .header-container {
+  display: flex;
+  flex: 0 0 66px;
+  width: 430px;
+  max-width: 100%;
+  height: 66px;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.quick-entry .header {
+  display: flex;
+  width: auto;
+  max-width: 100%;
+  height: 66px;
+  margin: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+/* Logo 用用户设计稿（明/暗两套由 <Logo> 按主题切换），此处只控制尺寸 */
+.quick-entry .home-logo {
+  display: block;
+  flex: 0 0 66px;
+  width: 66px;
+  height: 66px;
+  border-radius: 15px;
+}
+
+.home-brand-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.home-brand-name {
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  line-height: 1.15;
+}
+
+.home-brand-tagline {
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  letter-spacing: 4px;
+  line-height: 1.2;
+}
+
+.quick-entry .opration {
+  display: flex;
+  flex: 0 0 44px;
+  width: 430px;
+  max-width: 100%;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 50px;
+  margin-top: 70px;
+}
+
+.home-action {
+  display: flex;
+  flex: 0 0 165px;
+  width: 165px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 44px;
+  white-space: nowrap;
+}
+
+.home-action.local {
+  background: var(--home-primary-bg);
+}
+
+.home-action.local:hover {
+  background: var(--primary-hover);
+}
+
+.home-action.ssh {
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  background: var(--home-secondary-bg);
+}
+
+.home-action:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.home-action:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: 3px;
+}
+
+/* T-42：首页本地会话入口与提交反馈，复用双主题令牌。 */
+.quick-entry { --home-toast-gap: 12px; --home-toast-padding: 10px; --home-toast-border: 1px; }
+.quick-entry .home-action:not(:disabled) { cursor: pointer; }
+.quick-entry .home-action.ssh:not(:disabled):hover { color: var(--primary); border-color: var(--primary); background: var(--primary-bg-weak); }
+.quick-entry .home-local-toast { position: absolute; top: var(--home-toast-gap); left: 50%; transform: translateX(-50%); padding: var(--home-toast-padding); border: var(--home-toast-border) solid var(--border); border-radius: var(--radius-base); color: var(--text-primary); background: var(--bg-modal); box-shadow: var(--shadow-base); }

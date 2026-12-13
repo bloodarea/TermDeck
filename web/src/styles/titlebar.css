@@ -1,0 +1,297 @@
+/* 标题栏、实测菜单浮层与帮助对话框。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：仅在此定义局部尺寸令牌；颜色继承双主题，不覆写公共 tokens。 */
+:root {
+  --titlebar-control-width: 42px;
+  --titlebar-controls-width: calc(3 * var(--titlebar-control-width));
+  --titlebar-small-control: 32px;
+  --titlebar-menu-font-size: 16px;
+  --titlebar-menu-item-height: 32px;
+  --titlebar-menu-line-height: 22px;
+  --titlebar-menu-padding-y: 5px;
+  --titlebar-menu-padding-x: 12px;
+  --titlebar-menu-radius: 4px;
+  --titlebar-dialog-width: 520px;
+  --titlebar-dialog-inset: 24px;
+  --titlebar-dialog-max-height: 80vh;
+  --titlebar-dialog-border: 1px;
+  --titlebar-focus-width: 2px;
+  --titlebar-backdrop-opacity: 60%;
+  --titlebar-about-logo-size: 64px;
+  --titlebar-dialog-heading-size: 20px;
+  --titlebar-dialog-logo-radius: 6px;
+  --titlebar-toast-offset: 56px;
+}
+
+.win-component {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex: 0 0 var(--titlebar-height);
+  align-items: center;
+  height: var(--titlebar-height);
+  color: var(--text-secondary);
+  background: var(--bg-sider);
+  -webkit-app-region: drag;
+}
+
+.app-logo {
+  display: block;
+  flex: 0 0 var(--app-logo-size);
+  width: var(--app-logo-size);
+  height: var(--app-logo-size);
+  margin: calc(2 * var(--radius-base)) var(--titlebar-menu-padding-x);
+  border-radius: var(--titlebar-dialog-logo-radius);
+  overflow: hidden;
+  object-fit: contain;
+}
+
+.titlebar-sidebar-toggle,
+.titlebar-theme-toggle {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--titlebar-small-control);
+  height: var(--titlebar-height);
+  color: var(--text-secondary);
+  -webkit-app-region: no-drag;
+}
+
+/* Web 程序无窗口控制按钮：明暗切换贴最右，侧栏开关紧挨其左 */
+.titlebar-theme-toggle { right: 0; }
+.titlebar-sidebar-toggle { right: var(--titlebar-small-control); }
+
+/* 窗口控制按钮有悬浮反馈；顶部菜单项**没有**（实测：只有下拉项才有悬浮样式） */
+.titlebar-sidebar-toggle:hover,
+.titlebar-theme-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-row-hover);
+}
+
+.win-menu {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-right: var(--titlebar-small-control);
+  height: var(--titlebar-height);
+  background: var(--bg-sider);
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-menu-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.titlebar-menu-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 悬浮底要包裹文字并留出上下留白：高度按内容 + 垂直内边距撑开，
+     不能直接用字号当高度，否则底色会贴住文字上下边。 */
+  height: calc(var(--titlebar-menu-font-size) + 2 * var(--titlebar-menu-padding-y));
+  padding: var(--titlebar-menu-padding-y) var(--titlebar-menu-padding-x);
+  color: var(--text-secondary);
+  font-size: var(--titlebar-menu-font-size);
+  line-height: var(--titlebar-menu-font-size);
+  white-space: nowrap;
+  /* 顶部菜单项需要悬浮反馈：圆角矩形底 + 手型光标；展开时保持高亮 */
+  cursor: pointer;
+  border-radius: var(--titlebar-menu-radius);
+  transition: background var(--duration-base) var(--ease-base), color var(--duration-base) var(--ease-base);
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-menu-trigger:hover { background: var(--bg-row-hover); color: var(--text-primary); }
+
+/* 已展开的菜单保持高亮，便于看出当前打开的是哪一项 */
+.titlebar-menu-trigger[aria-expanded='true'] {
+  background: var(--bg-row-hover);
+  color: var(--text-primary);
+}
+
+
+
+
+.titlebar-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  width: max-content;
+  color: var(--text-secondary);
+  background: var(--bg-body);
+  border-radius: var(--radius-base);
+  box-shadow: var(--shadow-dropdown);
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+  animation: titlebar-dropdown-in var(--duration-popup-in) var(--ease-popup) both;
+}
+
+.ant-dropdown-menu {
+  padding: var(--radius-base) 0;
+  margin: 0;
+  list-style: none;
+}
+
+.ant-dropdown-menu-item {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: var(--titlebar-menu-item-height);
+  padding: var(--titlebar-menu-padding-y) var(--titlebar-menu-padding-x);
+  color: var(--text-secondary);
+  font-size: var(--font-size-base);
+  line-height: var(--titlebar-menu-line-height);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ant-dropdown-menu-item:hover,
+.ant-dropdown-menu-item:focus-visible {
+  background: var(--bg-row-hover);
+  outline: none;
+}
+
+/* 实测：只有下拉菜单项有手型光标 */
+.ant-dropdown-menu-item {
+  cursor: pointer;
+}
+
+/* 键盘焦点轮廓：仅在键盘导航时出现（:focus-visible 语义），鼠标点击不显示。
+   用 1px 细线 + 内缩，避免在深色标题栏上形成醒目方框。 */
+.titlebar-menu-trigger:focus-visible,
+.titlebar-theme-toggle:focus-visible,
+.titlebar-sidebar-toggle:focus-visible,
+.titlebar-dialog-close:focus-visible,
+.titlebar-dialog-content:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+  border-radius: 2px;
+}
+
+.titlebar-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--titlebar-dialog-inset);
+  background: color-mix(in srgb, var(--bg-sider) var(--titlebar-backdrop-opacity), transparent);
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--titlebar-dialog-width), 100%);
+  max-height: var(--titlebar-dialog-max-height);
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-modal);
+  border: var(--titlebar-dialog-border) solid var(--border-split);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+}
+
+.titlebar-dialog-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--titlebar-menu-padding-x);
+  padding: var(--titlebar-menu-padding-x) var(--titlebar-dialog-inset);
+  border-bottom: var(--titlebar-dialog-border) solid var(--border-split);
+}
+
+.titlebar-dialog-header h2 {
+  margin: 0;
+  font-size: var(--titlebar-menu-font-size);
+}
+
+.titlebar-dialog-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--titlebar-small-control);
+  width: var(--titlebar-small-control);
+  height: var(--titlebar-small-control);
+  color: var(--text-secondary);
+  border-radius: var(--radius-base);
+}
+
+.titlebar-dialog-close:hover { background: var(--bg-row-hover); }
+
+.titlebar-dialog-content {
+  min-height: 0;
+  padding: var(--titlebar-dialog-inset);
+  overflow-y: auto;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.titlebar-dialog-content h3 {
+  margin: 0 0 var(--titlebar-menu-padding-x);
+  color: var(--text-primary);
+  font-size: var(--titlebar-menu-font-size);
+}
+
+.titlebar-dialog-content p { margin: 0 0 var(--titlebar-dialog-inset); }
+.titlebar-dialog-content p:last-child { margin-bottom: 0; }
+
+.titlebar-about-brand {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: var(--titlebar-menu-padding-x);
+  text-align: center;
+}
+
+.titlebar-about-logo {
+  width: var(--titlebar-about-logo-size);
+  height: var(--titlebar-about-logo-size);
+  border-radius: var(--titlebar-dialog-logo-radius);
+}
+
+.titlebar-about-brand h3 { font-size: var(--titlebar-dialog-heading-size); }
+.titlebar-about-brand h3,
+.titlebar-about-brand p { margin: 0; }
+
+.titlebar-shortcuts { margin: 0; }
+.titlebar-shortcuts dt { color: var(--text-primary); }
+.titlebar-shortcuts dd { margin: 0 0 var(--titlebar-menu-padding-x); }
+.titlebar-shortcuts kbd { font-family: var(--font-mono); }
+
+.titlebar-toast {
+  position: fixed;
+  top: var(--titlebar-toast-offset);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  max-width: calc(100% - 2 * var(--titlebar-dialog-inset));
+  padding: var(--titlebar-menu-padding-x) var(--titlebar-dialog-inset);
+  border-radius: var(--radius-base);
+  color: var(--text-primary);
+  background: var(--bg-modal);
+  box-shadow: var(--shadow-dropdown);
+  font-size: var(--font-size-base);
+  pointer-events: none;
+}
+
+/* titlebar-dropdown 淡入：轻微上移 + 淡入，避免生硬弹出 */
+@keyframes titlebar-dropdown-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 尊重系统「减少动态效果」偏好：关闭浮层淡入 */
+@media (prefers-reduced-motion: reduce) {
+  .titlebar-dropdown { animation: none; }
+}

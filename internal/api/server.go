@@ -1,0 +1,265 @@
+// Package api owns HTTP routing, bounded JSON decoding and SPA fallback.
+// 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+// Request bodies, query strings, headers and panic values are never logged.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"termdeck/internal/terminal"
+	"time"
+
+	"termdeck/internal/auth"
+	"termdeck/internal/config"
+	"termdeck/internal/monitor"
+	"termdeck/internal/quickcmd"
+	"termdeck/internal/session"
+	sshhub "termdeck/internal/ssh"
+	"termdeck/internal/store"
+	"termdeck/internal/vault"
+)
+
+const Version = "0.1.0-alpha.2"
+
+type Server struct {
+	cfg         config.Config
+	sessions    *session.SQLiteRepo
+	auth        *auth.Service
+	st          *store.Store
+	log         *slog.Logger
+	started     time.Time
+	hub         *sshhub.Hub
+	metrics     *monitor.Collector
+	quick       *quickcmd.Repository
+	ctx         context.Context
+	cancel      context.CancelFunc
+	forwards    *sshhub.Forwards
+	files       fileServices
+	termMu      sync.Mutex
+	terminals   map[string][]*terminal.Manager
+	loginLimits *loginLimiter
+	vault       *vault.FileVault
+	vaultMu     sync.Mutex
+	// launchToken 是本次启动的访问令牌；tokenGate 表示便捷模式的令牌门禁是否启用。
+	launchToken string
+	tokenGate   atomic.Bool
+}
+
+func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store.Store, log *slog.Logger) *Server {
+	if log == nil {
+		log = slog.Default()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Server{cfg: cfg, sessions: repo, auth: a, st: st, log: log, started: time.Now(), loginLimits: newLoginLimiter(), hub: sshhub.New(repo, st), quick: quickcmd.New(st), ctx: ctx, cancel: cancel, launchToken: newLaunchToken()}
+	s.forwards = sshhub.NewForwards(s.hub, func(f sshhub.Forward) {
+		_ = st.Audit(context.Background(), store.Audit{Actor: "system", Role: "system", Action: forwardAuditAction("closed", f.Type), Target: f.SessionID, Detail: map[string]any{"id": f.ID}})
+	})
+	s.metrics = monitor.New(func(ctx context.Context, id string) (monitor.ExecFunc, func(), error) {
+		client, err := s.hub.Connect(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		return func(ctx context.Context, command string) (string, error) { return sshhub.Exec(ctx, client, command) }, func() { s.hub.Release(id, client) }, nil
+	})
+	return s
+}
+func (s *Server) Handler() http.Handler {
+	protected := s.launchTokenMiddleware(auth.RequireAuth(s.auth, http.HandlerFunc(s.protected)))
+	return s.withRecover(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := int64(1 << 20)
+		if r.URL.Path == "/api/sessions/import" || r.URL.Path == "/api/backup/restore" {
+			limit = 2 << 20
+		}
+		if r.URL.Path == "/api/transfers/upload" {
+			limit = (64 << 20) + (64 << 10)
+		}
+		// A 1 MiB text can require six times its size when JSON-escaped.
+		if r.Method == "PUT" && (r.URL.Path == "/api/local/write" || strings.HasPrefix(r.URL.Path, "/api/sessions/") && strings.HasSuffix(r.URL.Path, "/sftp/write")) {
+			limit = 6*(1<<20) + 4096
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		switch r.URL.Path {
+		case "/api/health":
+			if method(w, r, "GET") {
+				s.handleHealth(w, r)
+			}
+			return
+		case "/api/version":
+			if method(w, r, "GET") {
+				writeJSON(w, 200, map[string]string{"version": Version})
+			}
+			return
+		case "/api/auth/bootstrap":
+			if method(w, r, "GET") {
+				s.handleBootstrap(w, r)
+			}
+			return
+		case "/api/auth/login":
+			if method(w, r, "POST") {
+				s.handleLogin(w, r)
+			}
+			return
+		}
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/ws" {
+			protected.ServeHTTP(w, r)
+			return
+		}
+		// 页面与静态资源同样受令牌门禁保护：没带令牌时只能看到提示页。
+		s.launchTokenMiddleware(s.staticHandler()).ServeHTTP(w, r)
+	}))
+}
+func (s *Server) protected(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/api/auth/me":
+		if method(w, r, "GET") {
+			s.handleMe(w, r)
+		}
+	case "/api/security/vault":
+		s.handleVaultSecurity(w, r)
+	case "/api/auth/unlock-recovery":
+		if method(w, r, "POST") {
+			s.handleRecoveryUnlock(w, r)
+		}
+	case "/api/auth/password":
+		if method(w, r, "POST") {
+			s.handlePassword(w, r)
+		}
+	case "/api/auth/logout":
+		if method(w, r, "POST") {
+			s.handleLogout(w, r)
+		}
+	case "/api/auth/agent-token":
+		if method(w, r, "POST") {
+			p, _ := auth.FromContext(r.Context())
+			if auth.CheckAdmin(p) != nil {
+				writeErr(w, 403, "forbidden", "权限不足")
+				return
+			}
+			writeErr(w, 501, "not_implemented", "Agent 令牌将在后续轮次开放")
+		}
+	case "/api/preferences":
+		s.handlePreferences(w, r)
+	case "/api/audit":
+		if method(w, r, "GET") {
+			s.handleAudit(w, r)
+		}
+	case "/ws":
+		if method(w, r, "GET") {
+			s.handleWS(w, r)
+		}
+	default:
+		if r.URL.Path == "/api/quick-commands" || strings.HasPrefix(r.URL.Path, "/api/quick-commands/") {
+			s.handleQuickCommands(w, r)
+			return
+		}
+		if s.handleRound6(w, r) || s.handleAdvancedRoute(w, r) || s.handleFileRoute(w, r) || s.handleTransferRoute(w, r) {
+			return
+		}
+		if s.handleMetricsRoute(w, r) {
+			return
+		}
+		if r.URL.Path == "/api/sessions" || strings.HasPrefix(r.URL.Path, "/api/sessions/") {
+			s.handleSessions(w, r)
+		} else {
+			writeErr(w, 404, "not_found", "接口不存在")
+		}
+	}
+}
+func method(w http.ResponseWriter, r *http.Request, want string) bool {
+	if r.Method != want {
+		w.Header().Set("Allow", want)
+		writeErr(w, 405, "method_not_allowed", "请求方法不支持")
+		return false
+	}
+	return true
+}
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, 200, map[string]any{"status": "ok", "version": Version, "uptimeSeconds": int(time.Since(s.started).Seconds()), "loopbackOnly": s.cfg.IsLoopback()})
+}
+func (s *Server) staticHandler() http.Handler {
+	dist := s.cfg.WebDist
+	index := filepath.Join(dist, "index.html")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !method(w, r, "GET") {
+			return
+		}
+		if dist != "" && fileExists(index) {
+			p := filepath.Join(dist, filepath.FromSlash(strings.TrimPrefix(filepath.Clean("/"+r.URL.Path), "/")))
+			if !fileExists(p) {
+				http.ServeFile(w, r, index)
+				return
+			}
+			http.FileServer(http.Dir(dist)).ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<h1>TermDeck 后端已启动</h1><p>前端尚未构建。</p>"))
+	})
+}
+func fileExists(p string) bool { fi, err := os.Stat(p); return err == nil && !fi.IsDir() }
+func (s *Server) withRecover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if recover() != nil {
+				s.log.Error("HTTP handler panic")
+				writeErr(w, 500, "internal", "内部错误")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
+}
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	err := d.Decode(v)
+	if err == nil {
+		var extra any
+		if e := d.Decode(&extra); e != io.EOF {
+			err = errors.New("trailing JSON")
+		}
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeErr(w, 413, "invalid", "请求体不能超过 1MB")
+		} else {
+			writeErr(w, 422, "invalid", "请求 JSON 无效")
+		}
+		return false
+	}
+	return true
+}
+func apiError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, session.ErrNotFound):
+		writeErr(w, 404, "not_found", "会话不存在")
+	case errors.Is(err, session.ErrConflict):
+		writeErr(w, 409, "conflict", "分组名称已存在")
+	case errors.Is(err, session.ErrInvalid):
+		writeErr(w, 422, "invalid", "会话字段无效")
+	case errors.Is(err, auth.ErrForbidden):
+		writeErr(w, 403, "forbidden", "无权访问该会话")
+	case errors.Is(err, vault.ErrLocked):
+		writeErr(w, 423, "vault_locked", "保险库已锁定：需本机解锁或使用恢复码")
+	default:
+		writeErr(w, 500, "internal", "操作失败")
+	}
+}

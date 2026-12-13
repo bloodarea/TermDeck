@@ -1,0 +1,118 @@
+/* SFTP 右键菜单、操作弹窗与传输队列样式。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   独立作用域，缺省令牌映射到既有双主题令牌，不改变共享布局。 */
+.sftp-context-menu, .sftp-transfer-panel, .td-dialog-mask:has(.sftp-dialog-content) {
+  --sftp-menu-width: 180px;
+  --sftp-row-height: 32px;
+  --sftp-item-padding: 5px 12px;
+  --sftp-menu-padding: 4px 0;
+  --sftp-border-width: 1px;
+  --sftp-gap: 12px;
+  --sftp-small-gap: 4px;
+  --sftp-panel-width: 360px;
+  --sftp-dialog-width: 420px;
+  --sftp-progress-height: 6px;
+  --sftp-panel-top: calc(var(--titlebar-height) + var(--tabbar-height) + 37px);
+  --sftp-panel-max-height: 70dvh;
+  --sftp-overlay-z: 900;
+  --sftp-focus-width: 2px;
+  font-family: var(--font-ui);
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+  -webkit-app-region: no-drag;
+}
+.sftp-context-menu {
+  position: fixed;
+  z-index: var(--sftp-overlay-z);
+  box-sizing: border-box;
+  width: var(--sftp-menu-width);
+  max-height: 100dvh;
+  overflow-y: auto;
+  padding: var(--sftp-menu-padding);
+  background: var(--bg-dropdown, var(--bg-elevated));
+  border-radius: var(--radius-base);
+  box-shadow: var(--shadow-dropdown);
+  animation: sftp-menu-in var(--duration-popup-in) var(--ease-popup) both;
+}
+.sftp-context-menu button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--sftp-row-height);
+  padding: var(--sftp-item-padding);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.sftp-context-menu button:hover:not(:disabled), .sftp-context-menu button:focus-visible { background: var(--bg-row-hover); }
+.sftp-context-menu button:focus-visible, .sftp-transfer-panel button:focus-visible { outline: var(--sftp-focus-width) solid var(--primary); outline-offset: calc(-1 * var(--sftp-focus-width)); }
+.sftp-context-menu button:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.sftp-context-menu button.sftp-menu-danger { color: var(--danger); }
+.sftp-context-menu button.sftp-menu-danger:disabled { color: var(--text-disabled); }
+.sftp-menu-separator { border-top: var(--sftp-border-width) solid var(--border-subtle, var(--border-split)); margin: var(--sftp-small-gap) 0; }
+.td-dialog-mask:has(.sftp-dialog-content) { --td-dialog-width: var(--sftp-dialog-width); }
+.sftp-dialog-content .sftp-danger-button, .td-dialog-mask:has(.sftp-dialog-content) .sftp-danger-button { color: var(--danger); border-color: var(--danger); }
+.td-dialog-mask:has(.sftp-dialog-content) button:disabled { opacity: 0.5; cursor: not-allowed; }
+.sftp-permission-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sftp-gap); }
+.sftp-permission-grid fieldset { min-width: 0; margin: 0; padding: var(--sftp-gap); border: var(--sftp-border-width) solid var(--border); border-radius: var(--radius-base); }
+.sftp-permission-grid legend { color: var(--text-primary); }
+.sftp-permission-grid label + label { margin-top: var(--sftp-small-gap); }
+.sftp-permission-value { font-family: var(--font-mono); color: var(--primary); }
+.sftp-properties { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sftp-gap); margin: 0; }
+.sftp-properties dt { color: var(--text-secondary); }
+.sftp-properties dd { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+.sftp-transfer-panel {
+  position: fixed;
+  z-index: var(--sftp-overlay-z);
+  top: var(--sftp-panel-top);
+  right: var(--sftp-gap);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(var(--sftp-panel-width), calc(100vw - 2 * var(--sftp-gap)));
+  max-height: min(var(--sftp-panel-max-height), calc(100dvh - var(--sftp-panel-top) - var(--sftp-gap)));
+  border: var(--sftp-border-width) solid var(--border-subtle, var(--border-split));
+  border-radius: var(--radius-base);
+  background: var(--bg-dropdown, var(--bg-elevated));
+  box-shadow: var(--shadow-dropdown);
+  opacity: 1;
+  transform: translateX(0);
+  transition: transform var(--duration-modal-in) var(--ease-modal-in), opacity var(--duration-modal-in) ease-out;
+}
+.sftp-transfer-panel.is-closing { opacity: 0; transform: translateX(var(--sftp-gap)); pointer-events: none; transition-duration: var(--duration-modal-out); }
+@starting-style { .sftp-transfer-panel { opacity: 0; transform: translateX(var(--sftp-gap)); } }
+.sftp-transfer-header, .sftp-transfer-footer { display: flex; align-items: center; gap: var(--sftp-gap); padding: var(--sftp-gap); flex-shrink: 0; }
+.sftp-transfer-header { border-bottom: var(--sftp-border-width) solid var(--border-subtle, var(--border-split)); }
+.sftp-transfer-header h2 { margin: 0; flex: 1; font-size: var(--font-size-base); }
+.sftp-transfer-panel button { min-height: var(--sftp-row-height); padding: var(--sftp-small-gap) var(--sftp-gap); border: var(--sftp-border-width) solid var(--border); border-radius: var(--radius-base); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+.sftp-transfer-panel button:hover:not(:disabled) { background: var(--bg-row-hover); }
+.sftp-transfer-panel button:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.sftp-transfer-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.sftp-transfer-empty { margin: 0; padding: var(--sftp-gap); text-align: center; color: var(--text-secondary); }
+.sftp-transfer-task { padding: var(--sftp-gap); border-bottom: var(--sftp-border-width) solid var(--border-subtle, var(--border-split)); }
+.sftp-transfer-task-heading { display: flex; align-items: center; gap: var(--sftp-small-gap); }
+.sftp-transfer-task-heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: normal; }
+.sftp-transfer-direction { color: var(--primary); }
+.sftp-transfer-progress { display: block; width: 100%; height: var(--sftp-progress-height); margin: var(--sftp-gap) 0 var(--sftp-small-gap); accent-color: var(--primary); border: 0; border-radius: var(--radius-base); overflow: hidden; background: var(--bg-input); }
+.sftp-transfer-progress::-webkit-progress-bar { background: var(--bg-input); }
+.sftp-transfer-progress::-webkit-progress-value { background: var(--primary); }
+.sftp-transfer-progress::-moz-progress-bar { background: var(--primary); }
+.sftp-transfer-task-status { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.sftp-transfer-task.is-done .sftp-transfer-task-status { color: var(--success); }
+.sftp-transfer-task.is-failed .sftp-transfer-task-status { color: var(--danger); }
+.sftp-transfer-footer { justify-content: space-between; }
+.sftp-transfer-footer small { color: var(--text-secondary); font-size: var(--font-size-sm); }
+
+/* sftp-menu-in 淡入：轻微放大 + 淡入 */
+@keyframes sftp-menu-in {
+  from { opacity: 0; transform: scale(0.97); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* 尊重系统「减少动态效果」偏好：关闭浮层淡入 */
+@media (prefers-reduced-motion: reduce) {
+  .sftp-context-menu { animation: none; }
+}

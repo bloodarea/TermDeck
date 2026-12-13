@@ -1,0 +1,191 @@
+/* SSH/SFTP 切换与双栏外壳：尺寸来自实测，配色双主题独立声明。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   SFTP 包装层必须传递可用高度；五列按栏宽分配，禁止覆盖全局布局令牌。 */
+:root {
+  --sftp-tabs-height: 37px;
+  --sftp-tabs-padding: 8px;
+  --sftp-tabs-inset: 20px;
+  --sftp-tabs-gap: 33px;
+  --sftp-tab-underline: 2px;
+  --sftp-panel-padding: 10px;
+  --sftp-pane-gap: 20px;
+  --sftp-toolbar-height: 21px;
+  --sftp-toolbar-gap: 10px;
+  --sftp-toolbar-top: 5px;
+  --sftp-path-gap: 18px;
+  --sftp-path-height: 35px;
+  --sftp-table-gap: 15px;
+  --sftp-column-width: 188px;
+  --sftp-header-height: 22px;
+  --sftp-row-height: 38px;
+  --sftp-cell-padding: 10px;
+  --sftp-icon-size: 16px;
+  --sftp-scroll-size: 6px;
+  --sftp-font-size: 14px;
+  --sftp-arrow-size: 8px;
+}
+:root, [data-theme='dark'] {
+  --sftp-bg: rgb(49, 49, 49);
+  --sftp-toolbar-bg: #121212;
+  --sftp-path-bg: #313131;
+  --sftp-header-bg: #494949;
+  --sftp-hover-bg: #494949;
+  --sftp-text: rgb(221, 221, 221);
+  --sftp-muted: #aaaaaa;
+  --sftp-border: #595959;
+  --sftp-active: rgb(24, 144, 255);
+  --sftp-folder: #c4a057;
+  --sftp-link: #ed492a;
+}
+[data-theme='light'] {
+  --sftp-bg: #fafafa;
+  --sftp-toolbar-bg: #f0f2f5;
+  --sftp-path-bg: #ffffff;
+  --sftp-header-bg: #e8e8e8;
+  --sftp-hover-bg: #e6f7ff;
+  --sftp-text: rgba(0, 0, 0, 0.85);
+  --sftp-muted: rgba(0, 0, 0, 0.65);
+  --sftp-border: #d9d9d9;
+  --sftp-active: rgb(24, 144, 255);
+  --sftp-folder: #b58520;
+  --sftp-link: #c73920;
+}
+.view-tabs {
+  display: flex;
+  flex: 0 0 var(--sftp-tabs-height);
+  height: var(--sftp-tabs-height);
+  min-width: 0;
+  align-items: stretch;
+  justify-content: space-between;
+  padding: 0 var(--sftp-tabs-inset);
+  background: var(--sftp-bg);
+  color: var(--sftp-text);
+  font-size: var(--sftp-font-size);
+}
+.view-tabs-list { display: flex; gap: var(--sftp-tabs-gap); }
+.view-tab {
+  position: relative;
+  padding: var(--sftp-tabs-padding) 0;
+  border: 0;
+  background: transparent;
+  color: var(--sftp-text);
+  font: inherit;
+  line-height: var(--sftp-toolbar-height);
+  cursor: pointer;
+}
+.view-tab.is-active { color: var(--sftp-active); }
+.view-tab.is-active::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--sftp-tab-underline);
+  background: var(--sftp-active);
+}
+.terminal-view-content { flex: 1 1 0; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
+.terminal-view-content[hidden] { display: none; }
+.terminal-view-content > .terminal-host { min-width: 0; }
+/* Keep the assembly wrapper in the flex sizing chain; otherwise its panel shrinks to header height. */
+.sftp-view { display: flex; flex: 1 1 0; flex-direction: column; width: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--sftp-toolbar-bg); color: var(--sftp-text); }
+.sftp-panel {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--sftp-pane-gap);
+  padding: var(--sftp-panel-padding);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--sftp-toolbar-bg);
+  color: var(--sftp-text);
+  font-size: var(--sftp-font-size);
+}
+.sftp-pane { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.sftp-toolbar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 var(--sftp-toolbar-height);
+  height: var(--sftp-toolbar-height);
+  gap: var(--sftp-toolbar-gap);
+  margin-top: var(--sftp-toolbar-top);
+  white-space: nowrap;
+}
+.sftp-toolbar button, .sftp-breadcrumb button, .sftp-favorites-popup button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.sftp-toolbar > button:not(.sftp-search) { margin-left: var(--sftp-toolbar-gap); }
+.sftp-hidden-files { display: inline-flex; gap: calc(var(--sftp-toolbar-gap) / 2); align-items: center; cursor: pointer; }
+.sftp-hidden-files input { margin: 0; accent-color: var(--sftp-active); }
+.sftp-help { margin-left: calc(-1 * var(--sftp-toolbar-gap) / 2); color: var(--sftp-muted); cursor: help; }
+.sftp-toolbar .sftp-search { display: flex; align-items: center; margin-left: auto; padding: 0 var(--sftp-cell-padding); }
+.sftp-search svg, .sftp-path-icon { width: var(--sftp-icon-size); height: var(--sftp-icon-size); fill: none; stroke: currentColor; stroke-width: 1.4; }
+.sftp-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex: 0 0 var(--sftp-path-height);
+  height: var(--sftp-path-height);
+  gap: calc(var(--sftp-toolbar-gap) / 2);
+  margin-top: var(--sftp-path-gap);
+  padding: 0 var(--sftp-tabs-padding);
+  border: 1px solid var(--sftp-border);
+  box-sizing: border-box;
+  background: var(--sftp-path-bg);
+  color: var(--sftp-muted);
+  min-width: 0;
+}
+.sftp-path-icon { flex-shrink: 0; }
+.sftp-crumbs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sftp-crumb { display: inline-flex; align-items: center; gap: calc(var(--sftp-toolbar-gap) / 2); white-space: nowrap; }
+.sftp-crumb-separator { font-size: var(--sftp-arrow-size); margin-right: calc(var(--sftp-toolbar-gap) / 2); }
+.sftp-breadcrumb .sftp-favorite-star { margin-left: auto; }
+.sftp-breadcrumb button.is-active, .sftp-breadcrumb button[aria-pressed='true'] { color: var(--sftp-active); }
+.sftp-favorites-popup {
+  position: absolute;
+  top: calc(var(--sftp-toolbar-height) + var(--sftp-toolbar-top));
+  left: 0;
+  z-index: 2;
+  padding: var(--sftp-cell-padding);
+  border: 1px solid var(--sftp-border);
+  background: var(--sftp-path-bg);
+  box-shadow: var(--shadow-dropdown);
+  animation: sftp-favorites-popup-in var(--duration-popup-in) var(--ease-popup) both;
+}
+.sftp-search-input { padding: var(--sftp-tabs-padding); border: 1px solid var(--sftp-border); background: var(--sftp-path-bg); color: var(--sftp-text); font: inherit; }
+.sftp-table-container { flex: 1 1 0; min-height: 0; margin-top: var(--sftp-table-gap); overflow: auto; background: var(--sftp-bg); scrollbar-width: thin; scrollbar-color: var(--sftp-border) var(--sftp-bg); }
+.sftp-table { width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; color: var(--sftp-text); font-size: inherit; }
+.sftp-table col:nth-child(1) { width: 30%; }
+.sftp-table col:nth-child(2), .sftp-table col:nth-child(3), .sftp-table col:nth-child(5) { width: 14%; }
+.sftp-table col:nth-child(4) { width: 28%; }
+.sftp-table th { position: sticky; top: 0; z-index: 1; height: var(--sftp-header-height); padding: 0; background: var(--sftp-header-bg); text-align: left; font-weight: normal; }
+.sftp-table th button { display: flex; width: 100%; height: var(--sftp-header-height); align-items: center; justify-content: space-between; padding: 0 var(--sftp-cell-padding); border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.sftp-sort-arrows { display: inline-flex; flex-direction: column; font-size: var(--sftp-arrow-size); line-height: 1; color: var(--sftp-muted); }
+.sftp-sort-arrows .is-active { color: var(--sftp-active); }
+.sftp-table td { height: var(--sftp-row-height); padding: 0 var(--sftp-cell-padding); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sftp-table tbody tr { cursor: default; }
+.sftp-table tbody tr:hover, .sftp-table tbody tr.is-selected { background: var(--sftp-hover-bg); }
+.sftp-entry-name { display: flex; align-items: center; gap: calc(var(--sftp-toolbar-gap) / 2); min-width: 0; }
+.sftp-entry-name > span { overflow: hidden; text-overflow: ellipsis; }
+.sftp-entry-icon { flex: 0 0 var(--sftp-icon-size); width: var(--sftp-icon-size); height: var(--sftp-icon-size); }
+.sftp-entry-icon-folder { color: var(--sftp-folder); }
+.sftp-entry-icon-link { color: var(--sftp-link); }
+.sftp-table-container::-webkit-scrollbar { width: var(--sftp-scroll-size); height: var(--sftp-scroll-size); }
+.sftp-table-container::-webkit-scrollbar-thumb { background: var(--sftp-border); }
+.view-tabs button:focus-visible, .sftp-pane button:focus-visible, .sftp-table tr:focus-visible { outline: var(--sftp-tab-underline) solid var(--sftp-active); outline-offset: calc(-1 * var(--sftp-tab-underline)); }
+.sftp-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* sftp-favorites-popup 淡入：轻微上移 + 淡入，避免生硬弹出 */
+@keyframes sftp-favorites-popup-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 尊重系统「减少动态效果」偏好：关闭浮层淡入 */
+@media (prefers-reduced-motion: reduce) {
+  .sftp-favorites-popup { animation: none; }
+}

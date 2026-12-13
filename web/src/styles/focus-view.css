@@ -1,0 +1,29 @@
+/* 最大化视图（独立 Web 标签页）布局：终端占满，底部状态栏固定贴底。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：
+    1. 必须用 100dvh + flex 纵向，且逐层 min-height:0，否则状态栏会被终端挤出视口。
+    2. 只渲染终端与状态栏，不带侧栏、标签栏、视图切换条。 */
+
+.focus-view {
+  display: flex;
+  height: 100dvh;
+  max-height: 100dvh;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--terminal-bg);
+}
+
+.focus-view-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 终端面板撑满剩余空间，把状态栏压到底部 */
+.focus-view-body > .terminal-pane-inner {
+  flex: 1 1 auto;
+  min-height: 0;
+}

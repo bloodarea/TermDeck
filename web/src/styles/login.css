@@ -1,0 +1,65 @@
+/* 登录页：仅负责「居中卡片」这一层布局，表单控件统一用 modal.css 的 .session-modal-control。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：
+     1. 本文件必须在 styles/index.ts 中引入，否则登录页会退化成浏览器默认样式。
+     2. 输入框与按钮不要在这里重写外观——全项目表单统一用 .session-modal-control 与
+        .session-modal-button(.session-modal-button-primary)，否则浅色主题下会出现无边框、字号不一致。
+     3. 颜色、字号、圆角一律取 tokens.css 的变量，禁止写死色值。
+     4. .login-wrap 用 min-height:100vh 撑满视口，不要用 height:100%，父级没有确定高度时会塌陷。 */
+.login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg-body);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+}
+
+.login-card {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 28px 26px 22px;
+  background: var(--bg-modal);
+  border: 1px solid var(--border-split);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-base);
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+/* 副标题贴着标题，字段组之间才留大间距 */
+.login-card .hint {
+  margin: -8px 0 0;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+.login-card .hint:last-of-type {
+  margin-top: 4px;
+}
+
+.login-card .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-card .field label {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.login-card .session-modal-error {
+  margin: 0;
+}

@@ -1,0 +1,131 @@
+# TermDeck .gitignore
+# 规范来源：AGENTS.md「工具与环境安装纪律」。
+
+# ---- 依赖与派生目录 ----
+/node_modules/
+/web/node_modules/
+/.venv/
+/.dsh/
+npm-debug.log*
+package-lock.json.bak
+
+# ---- 构建产物 ----
+/web/dist/
+/build/
+/bin/
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.o
+*.test
+*.tsbuildinfo
+
+# ---- 发布与暂存目录 ----
+# 根 dist/ 是 scripts/package-alpha.ps1 的产物目录，整体不入库。
+/dist/
+# 在 dist/ 里直接双击跑过引擎（调试发布包）会留下运行期数据：数据库、保险库密钥、初始口令明文。
+/dist/**/data/
+# scripts/dist/ 只放发布说明模板，其余一律视为产物。
+/scripts/dist/*
+!/scripts/dist/先看这里-使用说明.txt
+
+# ---- 发布包（只由 scripts/package-alpha.ps1 生成到 /dist/）----
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.msi
+
+# ---- 一次性脚本与临时产物 ----
+*.orig
+*.rej
+*.bak
+*.tmp
+*~
+*.prof
+*.pprof
+
+# ---- 运行期数据 ----
+/data/
+/runtime/
+/tmp/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+coverage.out
+coverage.html
+
+# 首次启动生成的初始管理员明文口令（data/initial-admin.txt）
+initial-admin*.txt
+
+# ---- Python 虚拟环境 ----
+.venv/
+venv/
+.pytest_cache/
+
+# ---- 凭据（绝不入库）----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+*credential*.json
+*credentials*.json
+*secret*.json
+*token*.json
+*cookie*.json
+session*.json
+*.har
+
+# ---- 过程文件（AGENTS.md 必须做的第 4 条）----
+# 只锚定仓库根的 tests/，避免误伤真实测试源码目录。
+/tests/
+
+# ---- 第三方参考与内部过程文档 ----
+# references/ 只作研究参考；docs/internal/ 为过程文档，均不入主仓。
+/references/
+/docs/internal/
+
+# ---- 本地开发工具（发布面无用）----
+# Python 协议靶场：开发期手工联调 SSH/Telnet/串口用，开发结束后即可弃用，不入库。
+/internal/testsupport/
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+.vs/
+.claude/
+.cursor/
+.continue/
+*.code-workspace
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logo 原始设计稿（用户提供的大图，不入库；派生尺寸由 scripts/gen-logo-assets.py 生成）
+/assets/logo/source/
+# 用户拖入仓库根目录的原始素材
+/*.png
+
+# ---- 本地验收/截图输出（脚本产物，不入库）----
+/output/
+
+# ---- Python 缓存（协议靶机脚本运行时生成）----
+__pycache__/
+*.pyc
+*.pyo

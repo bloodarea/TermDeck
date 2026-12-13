@@ -1,0 +1,494 @@
+/* 会话新建/编辑弹窗：尺寸只作用于 SessionModal 自有根节点。 */
+.modal-mask {
+  opacity: 1;
+  transition: opacity var(--duration-modal-in) ease-out;
+  transition-behavior: allow-discrete;
+  --modal-width: 600px;
+  --modal-viewport-gap: 32px;
+  --modal-header-pad-y: 7px;
+  --modal-header-pad-x: 16px;
+  --modal-body-pad-y: 16px;
+  --modal-body-pad-x: 24px;
+  --modal-field-gap: 12px;
+  --modal-control-height: 34px;
+  --modal-border-width: 1px;
+  --modal-mask-color: rgba(0, 0, 0, 0.45);
+  --modal-radio-size: 14px;
+  --modal-secret-height: 76px;
+  --modal-remark-height: 56px;
+  --modal-footer-gap: 8px;
+  --modal-button-width: 94px;
+  --modal-button-height: 32px;
+  --modal-disabled-opacity: 0.45;
+  --modal-error-line-height: 1.4;
+  --modal-form-min-column-width: 224px;
+  --modal-z-index: 1000;
+  position: fixed;
+  z-index: var(--modal-z-index);
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: calc(var(--modal-viewport-gap) / 2);
+  background: var(--modal-mask-color);
+}
+
+.modal.session-modal {
+  opacity: 1;
+  /* 结束态：回到中央、原始大小。--modal-origin-x/y 由 lib/modalOrigin.ts 按触发点注入 */
+  transform: translate(0, 0) scale(1);
+  transition:
+    opacity var(--duration-modal-in) var(--ease-modal-in),
+    transform var(--duration-modal-in) var(--ease-modal-in);
+  transition-behavior: allow-discrete;
+  display: flex;
+  width: min(var(--modal-width), calc(100vw - var(--modal-viewport-gap)));
+  max-height: calc(100vh - var(--modal-viewport-gap));
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: var(--modal-border-width) solid var(--border-split);
+  border-radius: var(--radius-modal);
+  background: var(--bg-modal);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-primary);
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+/* Shared by SSH, Telnet, serial, local and import dialogs. React retains exits. */
+.modal-mask.is-closing {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--duration-modal-out);
+  transition-timing-function: var(--ease-modal-out);
+}
+
+/* 关闭：反向播放，缩回触发点并淡出 */
+.modal-mask.is-closing > .modal.session-modal {
+  opacity: 0;
+  transform: translate(var(--modal-origin-x, 0px), var(--modal-origin-y, 0px)) scale(0.86);
+  transition-duration: var(--duration-modal-out);
+  transition-timing-function: var(--ease-modal-out);
+}
+
+/* 打开：从触发点位置由小到大移动到中央，同时淡入 */
+@starting-style {
+  .modal-mask { opacity: 0; }
+  .modal.session-modal {
+    opacity: 0;
+    transform: translate(var(--modal-origin-x, 0px), var(--modal-origin-y, 0px)) scale(0.86);
+  }
+}
+
+.session-modal .modal-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  min-height: calc(var(--modal-control-height) + var(--modal-header-pad-y) * 2);
+  padding: var(--modal-header-pad-y) var(--modal-header-pad-x);
+  border-bottom: var(--modal-border-width) solid var(--border-split);
+  border-radius: var(--radius-modal) var(--radius-modal) 0 0;
+  background: var(--bg-modal);
+}
+
+.session-modal .modal-header h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.session-modal-close {
+  display: inline-flex;
+  width: var(--modal-control-height);
+  height: var(--modal-control-height);
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-base);
+  color: var(--text-secondary);
+}
+
+.session-modal-close:hover,
+.session-modal-close:focus-visible {
+  background: var(--bg-row-hover);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.session-modal .modal-body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: var(--modal-body-pad-y) var(--modal-body-pad-x);
+}
+
+.session-modal-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--modal-form-min-column-width)), 1fr));
+  gap: var(--modal-field-gap) var(--modal-body-pad-x);
+}
+
+.session-modal-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--radius-sm);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.session-modal-field > label,
+.session-modal-field > legend {
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.session-modal-field > label > span {
+  color: var(--danger);
+}
+
+.session-modal-control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--modal-control-height);
+  /* 内边距与字号统一为 SSH 弹窗基准（2px 8px / 12px），
+     所有模态框共用这一处定义，不再各自覆盖。 */
+  padding: var(--radius-sm) var(--modal-footer-gap);
+  border: var(--modal-border-width) solid var(--border);
+  border-radius: var(--radius-base);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+
+.session-modal-control::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.session-modal-control:focus-visible {
+  border-color: var(--primary);
+  outline: var(--modal-border-width) solid var(--primary-bg-weak);
+  outline-offset: 0;
+}
+
+.session-modal-control[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.session-modal-control:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.session-modal-auth {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--modal-body-pad-x);
+  min-height: var(--modal-control-height);
+}
+
+.session-modal-auth legend {
+  float: left;
+  width: auto;
+  margin-right: var(--radius-base);
+}
+
+.session-modal-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--radius-sm);
+  color: var(--text-primary) !important;
+  cursor: pointer;
+}
+
+.session-modal-radio input {
+  width: var(--modal-radio-size);
+  height: var(--modal-radio-size);
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.session-modal-credential,
+.session-modal-remark {
+  grid-column: 1 / -1;
+}
+
+.session-modal-secret-textarea {
+  height: var(--modal-secret-height);
+  resize: vertical;
+  font-family: var(--font-mono);
+}
+
+.session-modal-remark-textarea {
+  height: var(--modal-remark-height);
+  resize: vertical;
+}
+
+.session-modal-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+  line-height: var(--modal-error-line-height);
+}
+
+.session-modal-footer {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: var(--modal-footer-gap);
+  margin-top: var(--modal-body-pad-y);
+  padding-top: var(--modal-body-pad-y);
+  border-top: var(--modal-border-width) solid var(--border-split);
+}
+
+.session-modal-button {
+  min-width: var(--modal-button-width);
+  height: var(--modal-button-height);
+  padding: 0 var(--modal-header-pad-x);
+  border: var(--modal-border-width) solid var(--border);
+  border-radius: var(--radius-base);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: center;
+}
+
+.session-modal-button:hover:not(:disabled),
+.session-modal-button:focus-visible {
+  border-color: var(--primary-hover);
+  background: var(--bg-row-hover);
+  outline: none;
+}
+
+.session-modal-button:disabled {
+  color: var(--text-disabled);
+  opacity: var(--modal-disabled-opacity);
+  cursor: not-allowed;
+}
+
+.session-modal-button-primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  /* 蓝底必须配白字：浅色主题下 var(--text-primary) 是黑色，会变成黑字蓝底 */
+  color: var(--text-on-primary);
+}
+
+.session-modal-button-primary:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+  color: var(--text-on-primary);
+}
+
+.session-modal-button-primary:hover:not(:disabled),
+.session-modal-button-primary:focus-visible {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+.session-modal-button-secondary {
+  background: transparent;
+}
+
+/* SSH-only layout; keep the shared mask / starting-style / is-closing contract above. */
+.ssh-session-modal {
+  --session-modal-width: 750px;
+  --ssh-tabs-width: 120px;
+  --ssh-tab-width: 83px;
+  --ssh-tab-height: 28px;
+  --ssh-tab-radius: 5px;
+  --ssh-gap: 16px;
+  --ssh-row-gap: 18px;
+  --ssh-label-width: 74px;
+  --ssh-control-height: 32px;
+  --ssh-button-width: 100px;
+  --ssh-white: #fff;
+  --ssh-cancel-color: #1890ff;
+  --ssh-switch-width: 44px;
+  --ssh-switch-height: 22px;
+  --ssh-switch-knob: 18px;
+  --ssh-switch-inset: 2px;
+  /* 整体内容高度锁定为最高分页（端口转发 580 + 底部按钮 80 = 660），切换标签时不抖动 */
+  --ssh-panel-height: 406px;
+  --ssh-wrapper-height: 518px;
+  --ssh-menu-width: 128px;
+  --modal-control-height: var(--ssh-control-height);
+}
+.modal.ssh-session-modal { width: min(var(--session-modal-width), calc(100vw - var(--modal-viewport-gap))); }
+.ssh-session-modal .modal-body { display: block; padding: 0; overflow: hidden; }
+/* 切换标签时弹窗尺寸必须稳定：整体高度锁定为最高分页（基础配置）所需高度。
+   content 用 flex 纵向布局，表单面板占满剩余空间并可滚动，底部按钮行固定在底部不参与滚动。 */
+.ssh-session-modal .set-up-wrapper { height: var(--ssh-wrapper-height); }
+.ssh-session-modal .set-up-content {
+  display: flex;
+  flex-direction: column;
+  height: var(--ssh-wrapper-height);
+  overflow: hidden;
+}
+.ssh-session-modal .ssh-form-panel { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.ssh-session-modal .bottom-btn { flex: 0 0 auto; }
+.ssh-session-modal .set-up-wrapper { display: flex; min-height: 0; }
+.ssh-session-modal .set-up-left { width: var(--ssh-tabs-width); flex: 0 0 var(--ssh-tabs-width); padding: var(--ssh-gap) 0; display: flex; flex-direction: column; align-items: center; gap: var(--modal-footer-gap); border-right: var(--modal-border-width) solid var(--border-split); }
+.ssh-session-modal .setup-btn { flex: 0 0 auto; width: var(--ssh-tab-width); height: var(--ssh-tab-height); padding: 0; border: 0; border-radius: var(--ssh-tab-radius); color: var(--text-primary); font-size: var(--font-size-sm); background: transparent; }
+.ssh-session-modal .setup-btn:hover { background: var(--bg-row-hover); }
+.ssh-session-modal .setup-btn.active { background: var(--bg-sider); }
+.ssh-session-modal .setup-btn:focus-visible { outline: var(--modal-border-width) solid var(--primary); }
+.ssh-session-modal .set-up-content { min-width: 0; flex: 1; padding: var(--ssh-gap); }
+.ssh-session-modal .ssh-form-panel { min-height: 0; }
+.ssh-session-modal .ssh-form-grid { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); row-gap: var(--ssh-row-gap); align-items: start; }
+.ssh-session-modal .ssh-span-11 { grid-column: span 11; }
+.ssh-session-modal .ssh-span-12 { grid-column: span 12; }
+.ssh-session-modal .ssh-span-13 { grid-column: span 13; }
+.ssh-session-modal .ssh-span-24 { grid-column: span 24; }
+.ssh-session-modal .ssh-field { display: flex; min-width: 0; align-items: flex-start; padding-right: var(--modal-footer-gap); }
+.ssh-session-modal .ssh-field > label { flex: 0 0 var(--ssh-label-width); min-height: var(--ssh-control-height); display: flex; align-items: center; justify-content: flex-end; padding-right: var(--modal-footer-gap); color: var(--text-primary); font-size: var(--font-size-sm); white-space: nowrap; }
+.ssh-session-modal .ssh-field-content { flex: 1; min-width: 0; }
+.ssh-session-modal .ssh-required { color: var(--danger); margin-right: var(--radius-sm); }
+/* .ssh-session-modal .session-modal-control 已并入共享规则，无需单独覆盖 */
+.ssh-session-modal .ssh-description { min-height: var(--modal-remark-height); height: var(--modal-remark-height); resize: vertical; }
+.ssh-session-modal .ssh-auth-options { display: inline-flex; height: var(--ssh-control-height); }
+/* 认证方式分段选择器：对齐 antd radio-button 真实实现。
+   关键点（原软件实测）：
+     - 首项有完整四边框，后续项 border-left 为 0，用 ::before 伪元素画 1px 左侧分隔线；
+     - 选中项 z-index:1 并给 border-color 上色，盖住相邻项边框，因此只会出现单层描边，
+       不会出现「选中项左右各一圈」的双框。 */
+.ssh-session-modal .ssh-radio-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--ssh-control-height);
+  padding: 0 var(--ssh-gap);
+  border: var(--modal-border-width) solid var(--border);
+  border-left: 0;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  line-height: 1;
+  transition: color .3s, background .3s, border-color .3s, box-shadow .3s;
+}
+/* 后续项：用伪元素画左侧分隔线，不用负 margin 叠边 */
+.ssh-session-modal .ssh-radio-button:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--modal-border-width));
+  left: calc(-1 * var(--modal-border-width));
+  display: block;
+  box-sizing: content-box;
+  width: var(--modal-border-width);
+  height: 100%;
+  padding: var(--modal-border-width) 0;
+  background: var(--border);
+  transition: background .3s;
+}
+.ssh-session-modal .ssh-radio-button:first-child {
+  border-left: var(--modal-border-width) solid var(--border);
+  border-radius: var(--radius-base) 0 0 var(--radius-base);
+}
+.ssh-session-modal .ssh-radio-button:last-child { border-radius: 0 var(--radius-base) var(--radius-base) 0; }
+.ssh-session-modal .ssh-radio-button input { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
+/* 选中态：只上色边框 + 抬高层级，伪元素分隔线同步上色 */
+.ssh-session-modal .ssh-radio-button.selected {
+  z-index: 1;
+  color: var(--primary);
+  background: var(--bg-input);
+  border-color: var(--primary);
+}
+.ssh-session-modal .ssh-radio-button.selected:not(:first-child)::before { background: var(--primary); }
+.ssh-session-modal .ssh-radio-button.selected:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+.ssh-session-modal .ssh-radio-button:not(.selected):hover { color: var(--primary-hover); }
+.ssh-session-modal .ssh-radio-button:focus-within { outline: none; box-shadow: 0 0 0 3px rgba(24, 144, 255, .08); }
+.ssh-session-modal .ssh-password-wrapper { position: relative; display: flex; align-items: center; gap: var(--modal-footer-gap); }
+.ssh-session-modal .ssh-password-wrapper > input { padding-right: var(--ssh-control-height); }
+.ssh-session-modal .ssh-password-eye { position: absolute; right: 0; top: 0; width: var(--ssh-control-height); height: var(--ssh-control-height); display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); }
+.ssh-session-modal .ssh-help { position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--ssh-switch-knob); height: var(--ssh-switch-knob); border-radius: 50%; border: var(--modal-border-width) solid var(--text-secondary); color: var(--text-secondary); font-size: var(--font-size-sm); cursor: help; }
+.ssh-session-modal .ssh-help [role='tooltip'] { display: none; position: absolute; z-index: 3; right: 0; bottom: calc(100% + var(--modal-footer-gap)); width: var(--ssh-tabs-width); padding: var(--modal-footer-gap); border-radius: var(--radius-base); background: var(--bg-sider); color: var(--text-primary); box-shadow: var(--shadow-dropdown); }
+.ssh-session-modal .ssh-help:hover [role='tooltip'], .ssh-session-modal .ssh-help:focus [role='tooltip'] { display: block; }
+.ssh-session-modal .ssh-key-fields { display: flex; gap: var(--modal-footer-gap); }
+.ssh-session-modal .ssh-key-fields > * { flex: 1; }
+.ssh-session-modal .ssh-key-input { height: var(--ssh-control-height); min-height: var(--ssh-control-height); resize: vertical; }
+
+/* 密钥输入框 + 右侧「浏览文件」按钮，对齐原软件的蓝色实底方形按钮 */
+.ssh-session-modal .ssh-key-input-wrap { position: relative; display: flex; align-items: stretch; flex: 1; min-width: 0; }
+.ssh-session-modal .ssh-key-input-wrap .ssh-key-input { flex: 1; min-width: 0; padding-right: calc(var(--ssh-control-height) + var(--modal-footer-gap)); }
+.ssh-session-modal .ssh-key-browse {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  width: var(--ssh-control-height);
+  height: var(--ssh-control-height);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0 var(--radius-base) var(--radius-base) 0;
+  background: var(--primary);
+  color: var(--ssh-white);
+  cursor: pointer;
+  transition: background var(--duration-base) var(--ease-base);
+}
+.ssh-session-modal .ssh-key-browse:hover { background: var(--primary-hover); }
+.ssh-session-modal .ssh-key-browse:focus-visible { outline: var(--modal-border-width) solid var(--primary-hover); outline-offset: 2px; }
+.ssh-session-modal .ssh-key-file-input { display: none; }
+.ssh-session-modal .ssh-switch { position: relative; display: block; margin-top: calc((var(--ssh-control-height) - var(--ssh-switch-height)) / 2); padding: 0; width: var(--ssh-switch-width); height: var(--ssh-switch-height); border: 0; border-radius: var(--ssh-switch-height); background: var(--bg-sider); box-shadow: inset 0 0 0 var(--modal-border-width) var(--border); transition: background var(--duration-base); }
+.ssh-session-modal .ssh-switch > span { position: absolute; left: var(--ssh-switch-inset); top: var(--ssh-switch-inset); width: var(--ssh-switch-knob); height: var(--ssh-switch-knob); border-radius: 50%; background: var(--ssh-white); box-shadow: var(--shadow-base); transition: transform var(--duration-base); }
+.ssh-session-modal .ssh-switch[aria-checked='true'] { background: var(--primary); box-shadow: none; }
+.ssh-session-modal .ssh-switch[aria-checked='true'] > span { transform: translateX(calc(var(--ssh-switch-width) - var(--ssh-switch-knob) - var(--ssh-switch-inset) * 2)); }
+.ssh-session-modal .ssh-switch:focus-visible { outline: var(--modal-border-width) solid var(--primary); outline-offset: var(--radius-sm); }
+.ssh-session-modal .ssh-protocol { display: flex; min-height: var(--ssh-control-height); align-items: center; gap: var(--modal-footer-gap); white-space: nowrap; }
+.ssh-session-modal .ssh-protocol label { display: flex; align-items: center; gap: var(--radius-sm); font-size: var(--font-size-sm); }
+.ssh-session-modal .ssh-protocol input { width: var(--modal-radio-size); height: var(--modal-radio-size); margin: 0; accent-color: var(--primary); }
+.ssh-session-modal .bottom-btn { display: flex; justify-content: space-around; gap: var(--modal-footer-gap); margin-top: var(--ssh-gap); }
+.ssh-session-modal .bottom-btn > .session-modal-button { width: var(--ssh-button-width); min-width: 0; padding: 0 var(--modal-footer-gap); }
+.ssh-session-modal .session-modal-button { font-size: var(--font-size-sm); }
+.ssh-session-modal .session-modal-button-primary { color: var(--ssh-white); }
+.ssh-session-modal .session-modal-button-primary:disabled { color: var(--text-disabled); background: var(--bg-elevated); border-color: var(--border); }
+.ssh-session-modal .ssh-cancel { border-color: var(--primary); background: transparent; color: var(--ssh-cancel-color); }
+.ssh-session-modal .ssh-connect-split { position: relative; display: inline-flex; }
+.ssh-session-modal .ssh-connect-main { min-width: 0; border-radius: var(--radius-base) 0 0 var(--radius-base); }
+.ssh-session-modal .ssh-connect-arrow { width: var(--ssh-control-height); min-width: 0; padding: 0; border-left-color: var(--primary-hover); border-radius: 0 var(--radius-base) var(--radius-base) 0; }
+.ssh-session-modal .ssh-connect-menu { position: absolute; bottom: calc(100% + var(--modal-footer-gap)); left: 0; z-index: 4; min-width: var(--ssh-menu-width); padding: var(--radius-base) 0; border: var(--modal-border-width) solid var(--border); border-radius: var(--radius-base); background: var(--bg-elevated); box-shadow: var(--shadow-dropdown);   animation: ssh-connect-menu-in var(--duration-popup-in) var(--ease-popup) both;
+}
+.ssh-session-modal .ssh-connect-menu button { display: block; width: 100%; text-align: left; padding: var(--modal-footer-gap) var(--ssh-gap); color: var(--text-primary); font-size: var(--font-size-sm); }
+.ssh-session-modal .ssh-connect-menu button:hover, .ssh-session-modal .ssh-connect-menu button:focus-visible { background: var(--bg-row-hover); }
+.ssh-session-modal .ssh-forward-list { margin-bottom: var(--ssh-gap); }
+.ssh-session-modal .ssh-empty { padding: var(--ssh-gap); text-align: center; color: var(--text-muted); }
+.ssh-session-modal .ssh-forward-rule { display: grid; grid-template-columns: 1fr 1fr 1.4fr 1fr auto; gap: var(--modal-footer-gap); margin-bottom: var(--ssh-gap); align-items: end; }
+.ssh-session-modal .ssh-forward-rule label { min-width: 0; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.ssh-session-modal .ssh-delete { height: var(--ssh-control-height); color: var(--danger); font-size: var(--font-size-sm); }
+.ssh-session-modal .ssh-preset > label { display: block; color: var(--text-primary); margin-bottom: var(--modal-footer-gap); font-size: var(--font-size-sm); }
+.ssh-session-modal .ssh-preset textarea { min-height: calc(var(--ssh-panel-height) / 2); resize: vertical; font-family: var(--font-mono); }
+.ssh-session-modal .ssh-form-hint { color: var(--text-muted); font-size: var(--font-size-sm); }
+.ssh-session-modal .ssh-loading { display: inline-block; width: var(--modal-radio-size); height: var(--modal-radio-size); margin-right: var(--radius-sm); vertical-align: middle; border: var(--modal-border-width) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ssh-loading-spin 600ms linear infinite; }
+@keyframes ssh-loading-spin { to { transform: rotate(360deg); } }
+.ssh-session-toast { position: fixed; right: var(--modal-viewport-gap); bottom: var(--modal-viewport-gap); max-width: calc(100vw - var(--modal-viewport-gap)); padding: var(--modal-body-pad-y) var(--modal-body-pad-x); border: var(--modal-border-width) solid var(--border); border-radius: var(--radius-base); background: var(--bg-modal); color: var(--text-primary); box-shadow: var(--shadow-base); font-size: var(--font-size-base); }
+@media (max-width: 650px) {
+  .ssh-session-modal { --ssh-tabs-width: 100px; --ssh-gap: 12px; --ssh-label-width: 70px; }
+  .ssh-session-modal .ssh-field { grid-column: span 24; }
+  .ssh-session-modal .ssh-form-grid > div:empty { display: none; }
+  .ssh-session-modal .bottom-btn { flex-wrap: wrap; justify-content: flex-start; }
+  .ssh-session-modal .ssh-key-fields { flex-direction: column; }
+}
+
+
+/* ssh-connect-menu 淡入：轻微上移 + 淡入，避免生硬弹出 */
+@keyframes ssh-connect-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 尊重系统「减少动态效果」偏好：关闭浮层淡入 */
+@media (prefers-reduced-motion: reduce) {
+  .ssh-connect-menu { animation: none; }
+}

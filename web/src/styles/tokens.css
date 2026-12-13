@@ -1,0 +1,169 @@
+/* 设计令牌：双主题。暗色为默认，浅色由 [data-theme='light'] 覆盖。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：
+     1. 暗色数值全部来自运行态 CSS 实测（docs/internal/research/ 下的布局实测记录）。
+     2. 新增颜色必须两套主题都给出，只写一套会在另一主题下丢失。
+     3. 组件里禁止写死色值，一律 var(--xxx)。 */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* ===== 布局尺寸（实测） ===== */
+  --titlebar-height: 40px;
+  --tabbar-height: 36px;
+  --home-tab-width: 72px;
+  --session-item-height: 30px;
+  --group-toggle-height: 30px;
+  --app-logo-size: 24px;
+  --content-min-width: 500px;
+  --body-min-width: 460px;
+
+  /* ===== 背景层次 ===== */
+  --bg-sider: #121212;
+  --bg-body: #313131;
+  --bg-row-hover: #494949;
+  --bg-item-hover: #242424;
+  --bg-modal: #222222;
+  --bg-input: #595959;
+  --bg-panel: #262626;
+  --bg-elevated: #2e2e2e;
+
+  /* ===== 文本 ===== */
+  --text-primary: #ffffff;
+  --text-secondary: #aaaaaa;
+  --text-tertiary: #8c8c8c;
+  --text-muted: #777777;
+  --text-disabled: #595959;
+
+  /* ===== 主色与语义色 ===== */
+  --primary: #1890ff;
+  /* 蓝底按钮/标签上的文字色：一律白色，避免深色主题之外继承到黑字 */
+  --text-on-primary: #ffffff;
+  --primary-hover: #40a9ff;
+  --primary-active: #096dd9;
+  --primary-bg-weak: rgba(24, 144, 255, 0.2);
+  --danger: #f5222d;
+  --danger-hover: #ff4d4f;
+  --warning: #faad14;
+  --success: #52c41a;
+
+  /* ===== 边框与分隔 ===== */
+  --border: #595959;
+  --border-strong: #737373;
+  --border-split: #434343;
+
+  /* ===== 阴影 ===== */
+  --shadow-modal: 0 0 17px 0 rgba(207, 207, 207, 0.5);
+  --shadow-dropdown: 2px 2px 3px 0 rgba(0, 0, 0, 0.3);
+  --shadow-base: 0 2px 8px rgba(0, 0, 0, 0.15);
+
+  /* ===== 终端 ===== */
+  --terminal-bg: #101216;
+  --terminal-fg: #e6e9ef;
+  --terminal-cursor: #4c8dff;
+
+  /* ===== 首页主按钮（实测 rgb(38,150,255)） ===== */
+  --home-primary-bg: #2696ff;
+  --home-secondary-bg: #313131;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* ===== 背景层次（取自浅色主题实测） ===== */
+  --bg-sider: #ffffff;
+  --bg-body: #f0f2f5;
+  --bg-row-hover: #e6f7ff;
+  --bg-item-hover: #f5f5f5;
+  --bg-modal: #ffffff;
+  --bg-input: #ffffff;
+  --bg-panel: #fafafa;
+  --bg-elevated: #ffffff;
+
+  /* ===== 文本 ===== */
+  --text-primary: rgba(0, 0, 0, 0.85);
+  --text-secondary: rgba(0, 0, 0, 0.65);
+  --text-tertiary: rgba(0, 0, 0, 0.5);
+  --text-muted: rgba(0, 0, 0, 0.45);
+  --text-disabled: rgba(0, 0, 0, 0.25);
+
+  /* ===== 主色与语义色 ===== */
+  --primary: #1890ff;
+  /* 蓝底按钮/标签上的文字色：一律白色，避免深色主题之外继承到黑字 */
+  --text-on-primary: #ffffff;
+  --primary-hover: #40a9ff;
+  --primary-active: #096dd9;
+  --primary-bg-weak: #e6f7ff;
+  --danger: #f5222d;
+  --danger-hover: #ff4d4f;
+  --warning: #faad14;
+  --success: #52c41a;
+
+  /* ===== 边框与分隔 ===== */
+  --border: #d9d9d9;
+  --border-strong: #bfbfbf;
+  --border-split: #e8e8e8;
+
+  /* ===== 阴影 ===== */
+  --shadow-modal: 0 4px 12px rgba(0, 0, 0, 0.15);
+  --shadow-dropdown: 0 2px 8px rgba(0, 0, 0, 0.15);
+  --shadow-base: 0 2px 8px rgba(0, 0, 0, 0.09);
+
+  /* ===== 终端（跟随主题：浅色下用浅灰底，与侧栏 #f0f2f5 拉开层次） ===== */
+  --terminal-bg: #e8eaed;
+  --terminal-fg: #1f1f1f;
+  --terminal-cursor: #1890ff;
+  /* 选区：浅灰底上用淡蓝底，保证可见 */
+  --terminal-selection: rgba(24, 144, 255, 0.26);
+
+  /* ===== 首页主按钮 ===== */
+  --home-primary-bg: #2696ff;
+  --home-secondary-bg: #ffffff;
+}
+
+/* ===== 浮层动画令牌（所有下拉/折叠/弹出层共用） ===== */
+:root {
+  /* 淡入略慢于淡出，符合「出现要柔和、消失要干脆」的直觉 */
+  --duration-popup-in: 140ms;
+  --duration-popup-out: 100ms;
+  --ease-popup: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* ===== 与主题无关的公共令牌 ===== */
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+  --font-size-base: 14px;
+  --font-size-sm: 12px;
+  --line-height-base: 1.5;
+
+  --radius-base: 4px;
+  --radius-sm: 2px;
+  --radius-item: 5px;
+  --radius-modal: 10px;
+
+  /* ===== 表单控件基准（与 .session-modal-control 共用一套） =====
+     弹窗可在外壳上局部覆盖（例如 .protocol-modal-mask 用 32px），
+     但任何页面级表单都必须能在这里取到值，否则控件会退化成无边框。 */
+  --modal-control-height: 34px;
+  --modal-border-width: 1px;
+  --modal-footer-gap: 8px;
+
+  --ease-base: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --duration-base: 0.2s;
+  --duration-slow: 0.3s;
+
+  --duration-modal-in: 200ms;
+  --duration-modal-out: 150ms;
+  --ease-modal-in: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-modal-out: ease-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-modal-in: 0ms;
+    --duration-modal-out: 0ms;
+  }
+}

@@ -1,0 +1,199 @@
+/* 布局骨架样式：.main-content / .win-component / .multipane / .content-wrapper 四层容器。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：所有尺寸引用 tokens.css 变量；改 --sidebar-width 必须同步 .sidebar 的 transition。
+   归属：T-00（契约层），其他切片不要修改本文件。 */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  /* 实测：body 背景为 #121212，是全局唯一有背景的祖先 */
+  background: var(--bg-sider);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  font-variant: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+input {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* ===== 根容器 ===== */
+.main-content {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-body);
+}
+
+/* ===== 分栏容器（.multipane） ===== */
+.multipane {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.multipane.layout-v {
+  flex-direction: row;
+}
+
+.multipane.layout-h {
+  flex-direction: column;
+}
+
+/* ===== 侧栏 ===== */
+.sidebar {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-sider);
+  transition: width var(--duration-base) linear;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 实测：折叠后侧栏宽 42px（不是 0），只为容纳折叠按钮 */
+.sidebar.is-collapsed {
+  width: 42px !important;
+}
+
+/* 折叠按钮：实测固定在侧栏右上角
+   - 展开时 x=160（200 - 12 - 28），折叠时随侧栏移到 x=2
+   - 尺寸 28×38，字号 18px，padding 10px 0 10px 10px，背景与侧栏同色 */
+.sidebar-menu-icon {
+  position: absolute;
+  top: 0;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  width: 28px;
+  height: 38px;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 10px 0 10px 10px;
+  color: var(--text-secondary);
+  background: var(--bg-sider);
+  border: 0;
+  cursor: pointer;
+  transition: right var(--duration-base) linear;
+}
+
+/* 实测：按钮始终距侧栏右缘 12px
+   - 展开：200 - 12 - 28 = x=160
+   - 折叠：42 - 12 - 28 = x=2
+   所以无需按折叠状态改 right，保持 12px 即可。 */
+.sidebar.is-collapsed .sidebar-menu-icon {
+  right: 12px;
+}
+
+.sidebar-menu-icon:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: -2px;
+}
+
+/* 折叠后侧栏内的会话列表不可见，只留折叠按钮 */
+.sidebar.is-collapsed .conversation-list {
+  visibility: hidden;
+}
+
+.sidebar-menu-icon:hover {
+  color: var(--primary);
+}
+
+/* ===== 分隔条 =====
+   实测：.multipane-resizer 宽 10px、色 #494949，
+   margin-left:-10px 让它在视觉上浮在侧栏右缘，但净占位为 0，
+   内容区必须仍从 x=200 开始（实测 content-wrapper x=200）。 */
+.multipane-resizer {
+  width: 10px;
+  flex: 0 0 10px;
+  margin-left: -10px;
+  cursor: col-resize;
+  background: var(--bg-sider);
+  position: relative;
+  z-index: 2;
+  transition: background var(--duration-base) var(--ease-base);
+}
+
+.multipane-resizer:hover,
+.multipane-resizer.is-dragging {
+  background: var(--border);
+}
+
+/* ===== 右侧内容区 ===== */
+.content-wrapper {
+  flex: 1;
+  min-width: var(--content-min-width);
+  background: var(--bg-sider);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.body-wrapper {
+  flex: 1;
+  width: 100%;
+  overflow: auto;
+  background: var(--bg-body);
+  min-height: 0;
+}
+
+.body-wrapper::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.body-wrapper::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.body {
+  height: 100%;
+  min-width: var(--body-min-width);
+  display: grid;
+  gap: 1px;
+  /* 实测：.body 自身透明，底色来自 .body-wrapper 的 #313131 */
+  background: transparent;
+}
+
+/* ===== 终端面板 ===== */
+.terminal-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--terminal-bg);
+}
+
+.terminal-host {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+}

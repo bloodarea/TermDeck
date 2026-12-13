@@ -1,0 +1,142 @@
+/* 多标签栏样式，对应实测 .top-tab / .home-tab / .session-tab。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   雷点：颜色和布局尺寸统一使用 tokens.css 中的设计令牌。 */
+.top-tab {
+  display: flex;
+  flex: 0 0 var(--tabbar-height);
+  width: 100%;
+  height: var(--tabbar-height);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.home-tab {
+  z-index: 1;
+  display: flex;
+  flex: 0 0 var(--home-tab-width);
+  align-items: center;
+  justify-content: center;
+  width: var(--home-tab-width);
+  height: var(--tabbar-height);
+  color: var(--text-secondary);
+  background: var(--bg-sider);
+}
+
+.home-tab span {
+  line-height: var(--tabbar-height);
+  letter-spacing: calc(var(--radius-base) - var(--radius-sm) / 2);
+  text-align: center;
+}
+
+.home-tab:hover {
+  color: var(--text-primary);
+}
+
+.home-tab-active {
+  color: var(--text-primary);
+  background: var(--bg-body);
+}
+
+.session-tab {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--bg-sider);
+  scrollbar-width: none;
+}
+
+.session-tab::-webkit-scrollbar {
+  display: none;
+}
+
+.session-tab-item {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  max-width: calc(12 * var(--font-size-base) + var(--font-size-base) - var(--radius-base));
+  height: 100%;
+  padding: 0 calc(var(--radius-base) + var(--radius-sm) / 2) 0
+    calc(2 * var(--radius-base) + var(--radius-base) / 2);
+  color: var(--text-secondary);
+  background: var(--bg-sider);
+  border-right: calc(var(--radius-base) / 4) solid var(--bg-body);
+  cursor: pointer;
+  -webkit-user-drag: element;
+}
+
+.session-tab-item:hover {
+  color: var(--text-primary);
+}
+
+.session-tab-item-active {
+  color: var(--text-primary);
+  background: var(--bg-body);
+}
+
+.session-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close {
+  display: flex;
+  flex: 0 0 calc(4 * var(--radius-base) + var(--radius-base) / 2);
+  align-items: center;
+  justify-content: center;
+  width: calc(4 * var(--radius-base) + var(--radius-base) / 2);
+  height: calc(4 * var(--radius-base) + var(--radius-base) / 2);
+  margin-left: calc(var(--radius-base) + var(--radius-sm) / 2);
+  color: var(--text-secondary);
+  border-radius: var(--radius-base);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease-base);
+}
+
+.session-tab-item:hover .tab-close,
+.session-tab-item:focus-within .tab-close {
+  opacity: 1;
+}
+
+.tab-close:hover {
+  color: var(--danger);
+  background: var(--bg-item-hover);
+}
+
+.tab-bar-tool {
+  display: flex;
+  flex: 0 0 calc(var(--tabbar-height) + var(--font-size-base));
+  align-items: center;
+  justify-content: space-evenly;
+  width: calc(var(--tabbar-height) + var(--font-size-base));
+  height: 100%;
+  background: var(--bg-sider);
+}
+
+.tab-bar-tool-button {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-secondary);
+}
+
+.tab-bar-tool-button:hover:not(:disabled),
+.tab-bar-tool-button.is-active {
+  color: var(--text-primary);
+  background: var(--bg-row-hover);
+}
+
+.tab-bar-tool-button:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
