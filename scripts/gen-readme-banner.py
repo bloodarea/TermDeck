@@ -98,7 +98,7 @@ def main():
     draw.text((logo_x, title_y), 'TermDeck', font=f_title, fill=TEXT)
     draw.text((logo_x + 4, tag_y), 'Your SSH workspace, in the browser.', font=f_tag, fill=TEXT_DIM)
 
-    chips = ['Web terminal', 'SFTP', 'Server monitor', 'No agent']
+    chips = ['Web terminal', 'SFTP', 'Server monitor', 'No install']
     overlay = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
     cx = logo_x + 4
