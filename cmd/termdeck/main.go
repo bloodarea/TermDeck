@@ -108,6 +108,10 @@ func main() {
 		}
 	}()
 
+	// 启动器替换完组件只删 pending.json：安装包残留与过期的说明文档由新引擎自己收尾。
+	// 必须放在监听器起来之后，且是异步的——收尾失败只记日志，不影响这次启动。
+	srv.StartUpdateCleanup()
+
 	announce(cfg, srv, log)
 
 	stop := make(chan os.Signal, 1)

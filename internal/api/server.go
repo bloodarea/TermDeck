@@ -28,7 +28,7 @@ import (
 	"termdeck/internal/vault"
 )
 
-const Version = "0.1.0-alpha.5"
+const Version = "0.1.1-alpha.1"
 
 type Server struct {
 	cfg         config.Config
