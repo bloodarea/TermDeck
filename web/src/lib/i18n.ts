@@ -584,7 +584,12 @@ export const dictionary: Record<string, Record<Language, string>> = {
   "更新完成": {"zh-CN":"更新完成","en-US":"Update complete"},
   "已更新到 {version}": {"zh-CN":"已更新到 {version}","en-US":"Updated to {version}"},
   "出于安全考虑，登录态已随引擎重启失效。请用启动窗口（或自动打开的新标签页）里的访问地址重新进入。": {"zh-CN":"出于安全考虑，登录态已随引擎重启失效。请用启动窗口（或自动打开的新标签页）里的访问地址重新进入。","en-US":"For security, your sign-in was invalidated when the engine restarted. Re-enter using the address shown in the launcher window (or in the tab it opened automatically)."},
-  "重新加载": {"zh-CN":"重新加载","en-US":"Reload"}
+  "重新加载": {"zh-CN":"重新加载","en-US":"Reload"},
+  // 更新状态复用（status）与上次失败回滚提示。
+  "上次更新失败，已回滚到原版本：{reason}": {"zh-CN":"上次更新失败，已回滚到原版本：{reason}","en-US":"The last update failed and was rolled back to the previous version: {reason}"},
+  "错误详情：{error}": {"zh-CN":"错误详情：{error}","en-US":"Error detail: {error}"},
+  "上次更新正在重启时中断，如仍在使用旧版本请重试": {"zh-CN":"上次更新正在重启时中断，如仍在使用旧版本请重试","en-US":"The last update was interrupted while restarting. If you are still on the old version, try again"},
+  "上次已下载并校验完成，本次无需重新下载。": {"zh-CN":"上次已下载并校验完成，本次无需重新下载。","en-US":"The update was already downloaded and verified; there is no need to download it again."}
 }
 
 export type TranslationParams = Record<string, string | number>

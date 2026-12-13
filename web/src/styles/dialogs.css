@@ -185,3 +185,22 @@
 /* 检测更新的流程态文案：与骨架屏、失败提示同列排布，切换阶段时浮层高度不跳。 */
 .td-dialog-body .td-dialog-update-status { margin: 0 0 var(--td-dialog-gap); color: var(--text-primary); }
 .td-dialog-body .td-dialog-update-status:last-child { margin-bottom: 0; }
+
+/* status 带回的上次失败（启动器已回滚）与上次重启中断：固定在正文顶部，
+   先于九态流程文案出现，不随阶段切换消失。 */
+.td-dialog-body .td-dialog-update-alert,
+.td-dialog-body .td-dialog-update-notice {
+  margin: 0 0 var(--td-dialog-gap);
+  padding: var(--td-dialog-gap);
+  border: var(--td-dialog-border) solid var(--danger);
+  border-radius: var(--radius-base);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.td-dialog-body .td-dialog-update-notice {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+.td-dialog-body .td-dialog-update-alert p,
+.td-dialog-body .td-dialog-update-notice p { margin: 0; color: var(--text-primary); }
+.td-dialog-body .td-dialog-update-alert p + p { margin-top: var(--radius-base); }
+.td-dialog-body .td-dialog-update-alert small { color: var(--text-secondary); }

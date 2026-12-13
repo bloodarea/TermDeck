@@ -8,9 +8,12 @@
 //  5. 引擎重启会作废登录态：轮询到版本号变化只进入 done 终态、停止轮询，绝不自动 reload
 //     （否则旧标签会落到 403 提示页）；是否重新加载交给用户点「重新加载」。超时如实报错不假装成功。
 //  6. applying 与 done 期间忽略背景点击 / Escape / 关闭按钮，避免用户错过完成提示。
+//  7. status 只是补充证据：读取失败（旧引擎没有 /api/update/status）必须静默降级为「只走 check」的既有流程，
+//     绝不能把对话框置成错误态；status 说 ready 时直接复用已落盘的包，绝不再调一次 prepare。
+//  8. status 里的 lastError（启动器回滚记录）在任何阶段都要显示，且只能来自 status——不缓存到本地。
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage } from '../lib/api'
-import type { UpdateCheck, UpdatePrepareResult } from '../lib/api'
+import type { UpdateCheck, UpdateStatus } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { TitlebarDialog } from './AboutDialog'
 import type { DialogProps } from './AboutDialog'
@@ -18,6 +21,8 @@ import type { DialogProps } from './AboutDialog'
 /** 重启后每 1 秒读一次引擎版本，最多等 60 秒。 */
 const RESTART_POLL_INTERVAL_MS = 1000
 const RESTART_TIMEOUT_MS = 60_000
+/** lastError.error 可能是整段启动器输出：补充文本只截前 200 个字符。 */
+const LAST_ERROR_DETAIL_LIMIT = 200
 
 type Phase =
   | { kind: 'checking' }
@@ -25,7 +30,8 @@ type Phase =
   | { kind: 'ready'; result: UpdateCheck }
   | { kind: 'preparing' }
   | { kind: 'prepareError'; message: string }
-  | { kind: 'prepared'; info: UpdatePrepareResult; currentVersion: string }
+  // resumed：本次是复用 status 里「已下载并校验」的结果，而不是刚跑完 prepare。
+  | { kind: 'prepared'; version: string; currentVersion: string; resumed: boolean }
   | { kind: 'applying'; baselineVersion: string }
   | { kind: 'done'; version: string }
   | { kind: 'applyError'; message: string }
@@ -35,6 +41,22 @@ function formatPublished(raw?: string): string {
   if (!raw) return ''
   const at = new Date(raw)
   return Number.isNaN(at.getTime()) ? '' : at.toLocaleDateString()
+}
+
+/** 按字符截断，结果长度不超过 limit（超长时用省略号占最后一位，便于看出被截过）。 */
+function truncate(text: string, limit: number): string {
+  if (text.length <= limit) return text
+  return `${text.slice(0, Math.max(0, limit - 1))}…`
+}
+
+/** 从 status.lastError 取可展示文本。字段全部可能缺失，缺失时不能伪造原因。 */
+function lastErrorTexts(status: UpdateStatus | null): { reason: string; detail: string } {
+  const last = status?.lastError
+  const reason = typeof last?.reason === 'string' ? last.reason.trim() : ''
+  const error = typeof last?.error === 'string' ? last.error.trim() : ''
+  // reason 缺失时退回 error，避免出现「…原版本：」这样的空结论。
+  const primary = reason || error
+  return { reason: primary, detail: error && error !== primary ? error : '' }
 }
 
 /** 标题随阶段变化；返回的是文案键，交给 t() 翻译。 */
@@ -56,11 +78,16 @@ function titleKey(phase: Phase): string {
 export default function UpdateDialog({ open, onClose }: DialogProps) {
   const t = useT()
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' })
+  // status 只影响「能否复用已下载的包」与提示文案，不参与九态判定；null = 没读到（旧引擎）。
+  const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [attempt, setAttempt] = useState(0)
   // 每次异步流程领一个序号：关闭/重开后旧请求返回时不再改动界面。
   const runRef = useRef(0)
   const baselineRef = useRef('')
-  const preparedRef = useRef<UpdatePrepareResult | null>(null)
+  // 已就绪的版本号：来自 prepare 返回值或 status.state === 'ready'。非空表示 apply 前不必再 prepare。
+  const preparedRef = useRef<string | null>(null)
+  // status 已把界面推进到 prepared：后续 check 结果只用来补齐当前版本号，不回退成「检测到新版本」。
+  const resumedRef = useRef(false)
 
   const startRun = () => { runRef.current += 1; return runRef.current }
   const isCurrent = (run: number) => runRef.current === run
@@ -70,15 +97,39 @@ export default function UpdateDialog({ open, onClose }: DialogProps) {
     let cancelled = false
     const run = startRun()
     preparedRef.current = null
+    resumedRef.current = false
+    baselineRef.current = ''
+    setStatus(null)
     setPhase({ kind: 'checking' })
+    // status 与 check 并行发出，互不阻塞：status 失败（旧引擎 404）只静默降级，不改变阶段。
+    api.update.status()
+      .then((info) => {
+        if (cancelled || !isCurrent(run)) return
+        setStatus(info)
+        if (info.state !== 'ready' || !info.version) return
+        // 上次已经下载并校验完，只是没点重启：直接进 prepared，绝不再 prepare 一次。
+        preparedRef.current = info.version
+        resumedRef.current = true
+        setPhase({ kind: 'prepared', version: info.version, currentVersion: baselineRef.current, resumed: true })
+      })
+      .catch(() => { /* 旧引擎没有 /api/update/status：静默降级为只走 check 的既有流程。 */ })
     api.update.check()
       .then((result) => {
         if (cancelled || !isCurrent(run)) return
         baselineRef.current = result.currentVersion ?? ''
+        if (resumedRef.current) {
+          // 已由 status 恢复成 prepared：只补齐当前版本号，别把可用状态覆盖回 ready。
+          setPhase((prev) => (prev.kind === 'prepared' && !prev.currentVersion
+            ? { ...prev, currentVersion: baselineRef.current }
+            : prev))
+          return
+        }
         setPhase({ kind: 'ready', result })
       })
       .catch((error: unknown) => {
         if (cancelled || !isCurrent(run)) return
+        // status 已给出可执行结论（包已就绪）时不因 check 失败把它变成错误态。
+        if (resumedRef.current) return
         setPhase({ kind: 'checkError', message: errorMessage(error) })
       })
     return () => { cancelled = true }
@@ -124,8 +175,8 @@ export default function UpdateDialog({ open, onClose }: DialogProps) {
     api.update.prepare()
       .then((info) => {
         if (!isCurrent(run)) return
-        preparedRef.current = info
-        setPhase({ kind: 'prepared', info, currentVersion: baselineRef.current })
+        preparedRef.current = info.version
+        setPhase({ kind: 'prepared', version: info.version, currentVersion: baselineRef.current, resumed: false })
       })
       .catch((error: unknown) => {
         if (!isCurrent(run)) return
@@ -190,9 +241,27 @@ export default function UpdateDialog({ open, onClose }: DialogProps) {
   })()
 
   const result = phase.kind === 'ready' ? phase.result : null
+  // status.lastError：启动器回滚时写下的失败记录，任何阶段都要看到，且下次打开仍然存在。
+  const failure = lastErrorTexts(status)
+  // status.state === 'applying' 说明上次重启流程被打断（引擎还活着才有 status 可读）。
+  // 自己正在 apply 或已经 done 时不再重复提示，避免和新流程的文案打架。
+  const interrupted = status?.state === 'applying' && phase.kind !== 'applying' && phase.kind !== 'done'
 
   return (
     <TitlebarDialog open={open} onClose={requestClose} id="update-dialog" title={t(titleKey(phase))} footer={footer}>
+      {failure.reason.length > 0 && (
+        <div className="td-dialog-update-alert" data-testid="update-dialog-last-error" role="alert">
+          <p>{t('上次更新失败，已回滚到原版本：{reason}', { reason: failure.reason })}</p>
+          {failure.detail && <p><small>{t('错误详情：{error}', { error: truncate(failure.detail, LAST_ERROR_DETAIL_LIMIT) })}</small></p>}
+        </div>
+      )}
+
+      {interrupted && (
+        <p className="td-dialog-update-notice" data-testid="update-dialog-applying-interrupted" role="status" aria-live="polite">
+          {t('上次更新正在重启时中断，如仍在使用旧版本请重试')}
+        </p>
+      )}
+
       {(phase.kind === 'checking' || phase.kind === 'preparing') && (
         <div className="td-dialog-skeleton" data-testid="update-dialog-skeleton" aria-hidden="true">
           <span className="td-dialog-skeleton-bar" />
@@ -215,9 +284,14 @@ export default function UpdateDialog({ open, onClose }: DialogProps) {
 
       {phase.kind === 'prepared' && <>
         <p className="td-dialog-update-status" data-testid="update-dialog-prepared" role="status" aria-live="polite">
-          {t('已下载并校验 {version}，重启后生效', { version: phase.info.version })}
+          {t('已下载并校验 {version}，重启后生效', { version: phase.version })}
         </p>
-        <p><small data-testid="update-dialog-current">{t('当前版本：{version}', { version: phase.currentVersion })}</small></p>
+        {phase.currentVersion && (
+          <p><small data-testid="update-dialog-current">{t('当前版本：{version}', { version: phase.currentVersion })}</small></p>
+        )}
+        {phase.resumed && (
+          <p><small data-testid="update-dialog-resume">{t('上次已下载并校验完成，本次无需重新下载。')}</small></p>
+        )}
       </>}
 
       {phase.kind === 'applying' && <>

@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestCompareVersions(t *testing.T) {
@@ -36,15 +39,28 @@ func TestCompareVersions(t *testing.T) {
 // updateCall 发一次 GET /api/update/check，绕过 fixture 里只认 GET /api/auth/me 的简化 helper。
 func updateCall(t *testing.T, f accountFixture, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest("GET", "/api/update/check", nil)
+	return updateCallAt(t, f, cookie, "/api/update/check", status)
+}
+
+// updateCallAt 与 updateCall 相同，但可以带上查询串（例如 ?force=1）。
+func updateCallAt(t *testing.T, f accountFixture, cookie *http.Cookie, path string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("GET", path, nil)
 	req.RemoteAddr = "192.0.2.5:12345"
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, req)
 	if rec.Code != status {
-		t.Fatalf("/api/update/check: want %d got %d (%s)", status, rec.Code, rec.Body.String())
+		t.Fatalf("%s: want %d got %d (%s)", path, status, rec.Code, rec.Body.String())
 	}
 	return rec
+}
+
+// loginCookie 登录一次并返回会话 Cookie：新用例都要先过鉴权才能打更新接口。
+func loginCookie(t *testing.T, f accountFixture, ip string) *http.Cookie {
+	t.Helper()
+	login := f.call(t, "/api/auth/login", loginBody("tdfx7Km2Q"), nil, ip, 200)
+	return login.Result().Cookies()[0]
 }
 
 func TestUpdateCheckReportsNewerRelease(t *testing.T) {
@@ -141,5 +157,221 @@ func TestUpdateCheckRequiresLogin(t *testing.T) {
 	f.handler.ServeHTTP(rec, req)
 	if rec.Code != 401 {
 		t.Fatalf("anonymous update check: want 401 got %d", rec.Code)
+	}
+}
+
+// —— 检查结果缓存 ——
+
+// countingFeed 是一个会数访问次数的假发布源：用来证明缓存真的挡住了上游请求。
+type countingFeed struct {
+	srv   *httptest.Server
+	hits  atomic.Int32
+	fail  atomic.Bool
+	empty atomic.Bool
+	// delay 让上游变慢，用来把并发请求压进同一个抓取窗口。
+	delay time.Duration
+	tag   string
+}
+
+func newCountingFeed(t *testing.T, tag string) *countingFeed {
+	t.Helper()
+	feed := &countingFeed{tag: tag}
+	feed.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		feed.hits.Add(1)
+		if feed.delay > 0 {
+			time.Sleep(feed.delay)
+		}
+		if feed.fail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if feed.empty.Load() {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"tag_name":"v0.9.0","name":"TermDeck 0.9.0","html_url":"https://example.invalid/` + feed.tag + `","published_at":"2026-12-12T00:00:00Z"}]`))
+	}))
+	t.Cleanup(feed.srv.Close)
+	return feed
+}
+
+// 60 秒内的重复点击必须复用上次结果，并且如实标出 cached。
+func TestUpdateCheckCachesRepeatedChecks(t *testing.T) {
+	feed := newCountingFeed(t, "cache")
+	f := newAccountFixture(t)
+	f.server.updateFeed = feed.srv.URL
+	cookie := loginCookie(t, f, "192.0.2.30:12345")
+
+	first := decodeBody(t, updateCall(t, f, cookie, 200))
+	if first["cached"] != false {
+		t.Fatalf("first check must fetch upstream, cached = %v", first["cached"])
+	}
+	if first["latestVersion"] != "0.9.0" {
+		t.Fatalf("latestVersion = %v", first["latestVersion"])
+	}
+	if got := feed.hits.Load(); got != 1 {
+		t.Fatalf("upstream hits = %d, want 1", got)
+	}
+
+	second := decodeBody(t, updateCall(t, f, cookie, 200))
+	if second["cached"] != true {
+		t.Fatalf("second check must be served from cache, cached = %v", second["cached"])
+	}
+	if second["checkedAt"] != first["checkedAt"] {
+		t.Fatalf("cache hit must report the original checkedAt: %v vs %v", second["checkedAt"], first["checkedAt"])
+	}
+	if second["latestVersion"] != "0.9.0" {
+		t.Fatalf("cached result changed: %v", second["latestVersion"])
+	}
+	if got := feed.hits.Load(); got != 1 {
+		t.Fatalf("cache hit must not touch upstream, hits = %d", got)
+	}
+
+	// force=1 / force=true（大小写不敏感）都必须绕过缓存重新抓。
+	for _, query := range []string{"?force=1", "?force=true", "?force=TRUE"} {
+		body := decodeBody(t, updateCallAt(t, f, cookie, "/api/update/check"+query, 200))
+		if body["cached"] != false {
+			t.Fatalf("%s: cached = %v", query, body["cached"])
+		}
+	}
+	if got := feed.hits.Load(); got != 4 {
+		t.Fatalf("force checks must refetch: hits = %d, want 4", got)
+	}
+}
+
+// 失败结果不能进缓存：偶发的 502 / 空列表不能被粘住 60 秒。
+func TestUpdateCheckFailuresAreNotCached(t *testing.T) {
+	feed := newCountingFeed(t, "fail")
+	feed.fail.Store(true)
+	f := newAccountFixture(t)
+	f.server.updateFeed = feed.srv.URL
+	cookie := loginCookie(t, f, "192.0.2.32:12345")
+
+	for i := 0; i < 2; i++ {
+		body := updateCall(t, f, cookie, 502).Body.String()
+		if !strings.Contains(body, `"code":"update_check_failed"`) {
+			t.Fatalf("attempt %d: unexpected body %s", i, body)
+		}
+	}
+	if got := feed.hits.Load(); got != 2 {
+		t.Fatalf("failed check must be retried upstream: hits = %d, want 2", got)
+	}
+
+	// 「发布源里没有可用版本」同样属于失败，不能缓存。
+	feed.fail.Store(false)
+	feed.empty.Store(true)
+	if body := updateCall(t, f, cookie, 502).Body.String(); !strings.Contains(body, `"code":"update_check_failed"`) {
+		t.Fatalf("empty feed: unexpected body %s", body)
+	}
+	if got := feed.hits.Load(); got != 3 {
+		t.Fatalf("empty feed must be retried upstream: hits = %d, want 3", got)
+	}
+
+	// 恢复后第一次必须是真抓：失败没有留下缓存。
+	feed.empty.Store(false)
+	body := decodeBody(t, updateCall(t, f, cookie, 200))
+	if body["cached"] != false {
+		t.Fatalf("recovered check must fetch again, cached = %v", body["cached"])
+	}
+	if got := feed.hits.Load(); got != 4 {
+		t.Fatalf("upstream hits = %d, want 4", got)
+	}
+}
+
+// TTL 过期后必须重新抓：测试直接改 cache.ttl，不靠 sleep 之外的时间魔法。
+func TestUpdateCheckCacheExpires(t *testing.T) {
+	feed := newCountingFeed(t, "ttl")
+	f := newAccountFixture(t)
+	f.server.updateFeed = feed.srv.URL
+	f.server.updateCheckCache.ttl = 2 * time.Millisecond
+	cookie := loginCookie(t, f, "192.0.2.33:12345")
+
+	if body := decodeBody(t, updateCall(t, f, cookie, 200)); body["cached"] != false {
+		t.Fatalf("first check must fetch upstream, cached = %v", body["cached"])
+	}
+	time.Sleep(20 * time.Millisecond)
+	body := decodeBody(t, updateCall(t, f, cookie, 200))
+	if body["cached"] != false {
+		t.Fatalf("expired cache must refetch, cached = %v", body["cached"])
+	}
+	if got := feed.hits.Load(); got != 2 {
+		t.Fatalf("upstream hits = %d, want 2", got)
+	}
+}
+
+// 缓存按发布源分区：换发布源后绝不能把上一个源的结果当成新的。
+func TestUpdateCheckCacheIsPerFeed(t *testing.T) {
+	first := newCountingFeed(t, "feed-a")
+	second := newCountingFeed(t, "feed-b")
+	f := newAccountFixture(t)
+	cookie := loginCookie(t, f, "192.0.2.34:12345")
+
+	f.server.updateFeed = first.srv.URL
+	bodyA := decodeBody(t, updateCall(t, f, cookie, 200))
+	if bodyA["cached"] != false || bodyA["releaseUrl"] != "https://example.invalid/feed-a" {
+		t.Fatalf("feed A: %v", bodyA)
+	}
+
+	f.server.updateFeed = second.srv.URL
+	bodyB := decodeBody(t, updateCall(t, f, cookie, 200))
+	if bodyB["cached"] != false || bodyB["releaseUrl"] != "https://example.invalid/feed-b" {
+		t.Fatalf("switching feed must not reuse the old hit: %v", bodyB)
+	}
+	again := decodeBody(t, updateCall(t, f, cookie, 200))
+	if again["cached"] != true || again["releaseUrl"] != "https://example.invalid/feed-b" {
+		t.Fatalf("feed B must be cached: %v", again)
+	}
+	if got := first.hits.Load(); got != 1 {
+		t.Fatalf("feed A hits = %d, want 1", got)
+	}
+	if got := second.hits.Load(); got != 1 {
+		t.Fatalf("feed B hits = %d, want 1", got)
+	}
+}
+
+// 并发点击不能同时打两次上游：缓存互斥同时充当单飞。
+func TestUpdateCheckConcurrentRequestsFetchOnce(t *testing.T) {
+	feed := newCountingFeed(t, "concurrent")
+	feed.delay = 40 * time.Millisecond
+	f := newAccountFixture(t)
+	f.server.updateFeed = feed.srv.URL
+	cookie := loginCookie(t, f, "192.0.2.35:12345")
+
+	const n = 8
+	codes := make([]int, n)
+	bodies := make([]string, n)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest("GET", "/api/update/check", nil)
+			req.RemoteAddr = "192.0.2.35:12345"
+			req.AddCookie(cookie)
+			rec := httptest.NewRecorder()
+			f.handler.ServeHTTP(rec, req)
+			codes[i], bodies[i] = rec.Code, rec.Body.String()
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	if got := feed.hits.Load(); got != 1 {
+		t.Fatalf("concurrent checks must share one upstream request, hits = %d", got)
+	}
+	fresh := 0
+	for i := 0; i < n; i++ {
+		if codes[i] != 200 {
+			t.Fatalf("request %d: code %d (%s)", i, codes[i], bodies[i])
+		}
+		if strings.Contains(bodies[i], `"cached":false`) {
+			fresh++
+		}
+	}
+	if fresh != 1 {
+		t.Fatalf("exactly one request fetched upstream, got %d", fresh)
 	}
 }

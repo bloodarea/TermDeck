@@ -90,6 +90,9 @@ export interface UpdateStatus {
   state: 'idle' | 'ready' | 'applying'
   version: string
   preparedAt: string
+  // 启动器回滚时写下的失败记录。旧引擎没有这个字段（也不会报错），因此整段可选；
+  // 字段本身也可能缺失，读取方必须先判断存在性再展示。
+  lastError?: { stage?: string; reason?: string; error?: string; time?: string } | null
 }
 
 export class ApiError extends Error {

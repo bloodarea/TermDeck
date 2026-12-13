@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"termdeck/internal/store"
 )
@@ -46,11 +47,16 @@ const (
 	// updateExitDelay 是 202 之后留出的响应缓冲，随后引擎退出、启动器接手替换。
 	updateExitDelay = 300 * time.Millisecond
 
-	updateManifestName = "version.json"
-	updateStagingName  = "staging"
-	updatePendingName  = "pending.json"
-	updateProductName  = "TermDeck"
-	updatePlatformName = "windows-x64"
+	updateManifestName  = "version.json"
+	updateStagingName   = "staging"
+	updatePendingName   = "pending.json"
+	updateLastErrorName = "last-error.json"
+	updateProductName   = "TermDeck"
+	updatePlatformName  = "windows-x64"
+	// updateLastErrorLimit 限制读取 last-error.json 的大小，防止异常文件把内存吃满。
+	updateLastErrorLimit = 64 << 10
+	// updateLastErrorErrorRunes 是回给界面的 error 文本上限（按字符，不按字节）。
+	updateLastErrorErrorRunes = 500
 )
 
 // errUnsafePackage 表示包内条目越界或类型不允许；对外一律报 update_package_unsafe。
@@ -93,8 +99,20 @@ type pendingUpdate struct {
 	Components         updateComponents `json:"components"`
 }
 
+// updateLastError 对应启动器回滚/校验失败时写的 data\updates\last-error.json。
+// 字段与 cmd/launcher 的 lastErrorRecord 一一对应：这里只读不写，界面靠它知道「上次更新失败了」。
+type updateLastError struct {
+	Stage  string `json:"stage"`
+	Reason string `json:"reason"`
+	Error  string `json:"error"`
+	Time   string `json:"time"`
+}
+
 // pendingPath 是「已准备好待应用」的状态文件路径。
 func (s *Server) pendingPath() string { return filepath.Join(s.updateRoot, updatePendingName) }
+
+// lastErrorPath 是启动器写下的「上次更新失败」记录路径。
+func (s *Server) lastErrorPath() string { return filepath.Join(s.updateRoot, updateLastErrorName) }
 
 // updateRootFor 给出数据目录下的 updates 根。启动器要靠 pending.json 找 staging，
 // 所以这里统一绝对化：相对路径在启动器换目录后就会指错地方。
@@ -111,14 +129,11 @@ func (s *Server) handleUpdatePrepare(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), updateTotalTimeout)
 	defer cancel()
 
-	releases, err := s.fetchReleases(ctx)
+	// 刚从「检测更新」拿到的结果还是新鲜的，就直接复用，省掉一次对未认证 GitHub API 的请求。
+	// 这里不用 force：准备阶段只想要「最新的发布」，缓存足够新就没必要再问一遍。
+	latest, _, _, err := s.latestRelease(ctx, false)
 	if err != nil {
 		writeErr(w, 502, "update_check_failed", err.Error())
-		return
-	}
-	latest, ok := pickLatestRelease(releases)
-	if !ok {
-		writeErr(w, 502, "update_check_failed", "更新源里没有可用的发布版本")
 		return
 	}
 	target := normalizeReleaseVersion(latest.TagName)
@@ -309,16 +324,83 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	time.AfterFunc(updateExitDelay, s.RequestExit)
 }
 
-// handleUpdateStatus 报告当前处于 idle / ready / applying 的哪一步。
+// handleUpdateStatus 报告当前处于 idle / ready / applying 的哪一步，
+// 并附带启动器留下的失败记录与已落地字节数——界面靠这两项解释「上次为什么没更新成」。
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, _ *http.Request) {
 	state, version, preparedAt := "idle", "", ""
+	var stagedBytes int64
 	if pending, err := readPending(s.pendingPath()); err == nil {
 		state, version, preparedAt = "ready", pending.Version, pending.PreparedAt
 		if pending.Apply {
 			state = "applying"
 		}
+		stagedBytes = stagedBytesOf(pending.Staging)
 	}
-	writeJSON(w, 200, map[string]any{"state": state, "version": version, "preparedAt": preparedAt})
+	writeJSON(w, 200, map[string]any{
+		"state":       state,
+		"version":     version,
+		"preparedAt":  preparedAt,
+		"stagedBytes": stagedBytes,
+		"lastError":   s.lastErrorReport(),
+	})
+}
+
+// lastErrorReport 把 last-error.json 裁剪成界面可直接展示的对象；缺失或损坏时返回 nil（JSON null）。
+func (s *Server) lastErrorReport() any {
+	rec, ok := readLastError(s.lastErrorPath())
+	if !ok {
+		return nil
+	}
+	return rec
+}
+
+// readLastError 读取并裁剪 last-error.json：缺失、超限、无法解析或整份为空都按「没有失败记录」处理。
+// error 文本按字符截断到 500，避免把整段启动器日志塞进状态响应。
+func readLastError(path string) (updateLastError, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > updateLastErrorLimit {
+		return updateLastError{}, false
+	}
+	var rec updateLastError
+	if err = json.Unmarshal(data, &rec); err != nil {
+		return updateLastError{}, false
+	}
+	rec.Error = clipRunes(rec.Error, updateLastErrorErrorRunes)
+	if strings.TrimSpace(rec.Stage) == "" && strings.TrimSpace(rec.Reason) == "" &&
+		strings.TrimSpace(rec.Error) == "" && strings.TrimSpace(rec.Time) == "" {
+		return updateLastError{}, false
+	}
+	return rec, true
+}
+
+// clipRunes 按字符（不是字节）截断，避免把中文切成半个 UTF-8。
+func clipRunes(text string, max int) string {
+	if max <= 0 || utf8.RuneCountInString(text) <= max {
+		return text
+	}
+	return string([]rune(text)[:max])
+}
+
+// stagedBytesOf 汇总 staging 里的文件字节数（不含目录），用来告诉界面「更新包已落地多少」。
+// 纯统计用途：任何文件系统异常都按 0 处理，状态接口不能因此报错。
+func stagedBytesOf(staging string) int64 {
+	if strings.TrimSpace(staging) == "" {
+		return 0
+	}
+	var total int64
+	_ = filepath.WalkDir(staging, func(_ string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil // 尽力而为：读不到的子树直接跳过
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if info, infoErr := entry.Info(); infoErr == nil && info.Mode().IsRegular() {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
 }
 
 // RequestExit 请求引擎退出：同一实例只触发一次，重复调用安全。

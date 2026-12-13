@@ -28,7 +28,7 @@ import (
 	"termdeck/internal/vault"
 )
 
-const Version = "0.1.0-alpha.4"
+const Version = "0.1.0-alpha.5"
 
 type Server struct {
 	cfg         config.Config
@@ -64,6 +64,9 @@ type Server struct {
 	updateRoot string
 	// updateBusy 表示「准备」是否正在进行：同一时刻只允许一个下载/解压任务。
 	updateBusy atomic.Bool
+	// updateCheckCache 缓存最近一次「检测更新」结果（默认 60 秒）：减少对未认证 GitHub API 的请求。
+	// 测试可以替换它或改它的 ttl，用来验证「过期后会重新抓取」。
+	updateCheckCache *updateCheckCache
 	// exitCh 在「应用更新」需要重启时关闭，main 侧与退出信号一起 select；exitOnce 保证只关一次。
 	exitCh   chan struct{}
 	exitOnce sync.Once
@@ -74,7 +77,7 @@ func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store
 		log = slog.Default()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Server{cfg: cfg, sessions: repo, auth: a, st: st, log: log, started: time.Now(), loginLimits: newLoginLimiter(), hub: sshhub.New(repo, st), quick: quickcmd.New(st), ctx: ctx, cancel: cancel, launchToken: newLaunchToken(), updateFeed: cfg.UpdateFeed, launcherVersion: strings.TrimSpace(os.Getenv("TERMDECK_LAUNCHER_VERSION")), updateRoot: updateRootFor(cfg.DBPath), exitCh: make(chan struct{})}
+	s := &Server{cfg: cfg, sessions: repo, auth: a, st: st, log: log, started: time.Now(), loginLimits: newLoginLimiter(), hub: sshhub.New(repo, st), quick: quickcmd.New(st), ctx: ctx, cancel: cancel, launchToken: newLaunchToken(), updateFeed: cfg.UpdateFeed, launcherVersion: strings.TrimSpace(os.Getenv("TERMDECK_LAUNCHER_VERSION")), updateRoot: updateRootFor(cfg.DBPath), updateCheckCache: newUpdateCheckCache(updateCheckTTL), exitCh: make(chan struct{})}
 	s.forwards = sshhub.NewForwards(s.hub, func(f sshhub.Forward) {
 		_ = st.Audit(context.Background(), store.Audit{Actor: "system", Role: "system", Action: forwardAuditAction("closed", f.Type), Target: f.SessionID, Detail: map[string]any{"id": f.ID}})
 	})

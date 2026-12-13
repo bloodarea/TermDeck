@@ -4,6 +4,7 @@
 //  1. 发布源只能是后端配置（默认项目自己的 Releases），绝不接受前端传入 URL，避免变成任意 URL 代理（SSRF）。
 //  2. 网络或解析失败必须如实报 502 update_check_failed，不能退化成「已是最新版本」。
 //  3. 只在用户点击时访问外网；错误正文不回显响应体，不写日志、不进审计。
+//  4. 结果缓存只记成功查询，并按发布源分区：偶发 502 不能被缓存粘住，换了发布源也不能串结果。
 package api
 
 import (
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,6 +28,54 @@ const updateCheckTimeout = 8 * time.Second
 
 // updateFeedBodyLimit 限制单次响应体，防止异常发布源把内存吃满。
 const updateFeedBodyLimit = 1 << 20
+
+// updateCheckTTL 是「检测更新」结果的内存缓存时长。
+// 一次「检测更新 + 准备」会对未认证的 api.github.com 发两次请求，而上限只有 60 次/小时；
+// 60 秒足够挡掉连点与失败重试，又不会让人以为按钮没反应。
+const updateCheckTTL = 60 * time.Second
+
+// errNoUsableRelease 表示发布源返回了列表但没有可用版本；对外一律报 update_check_failed。
+var errNoUsableRelease = errors.New("更新源里没有可用的发布版本")
+
+// updateCheckCache 缓存最近一次成功的发布查询，并兼作「单飞」闸门：
+// 抓取全程持锁，因此同一时刻只有一个请求真的访问上游，其余请求等在锁上，随后直接命中缓存。
+// 代价是一次最多约 8 秒的排队，换来的是不会因为连点把未认证配额打光。
+// mu 保护下面所有字段：读缓存也必须持锁，否则与 store 的写入构成数据竞争（race 测试会抓到）。
+type updateCheckCache struct {
+	// mu 保护下面所有字段，同时充当单飞锁。
+	mu sync.Mutex
+	// ttl 是结果有效期；<= 0 表示禁用缓存（测试与排障用）。
+	ttl time.Duration
+	// feed 是产生这条结果的发布源；键不同即视为未命中。
+	feed string
+	// at 是那次抓取完成的时间（直接作为响应里的 checkedAt）。
+	at     time.Time
+	latest releaseInfo
+	valid  bool
+}
+
+// newUpdateCheckCache 构造一个缓存；ttl <= 0 时永不命中，等价于关闭缓存。
+func newUpdateCheckCache(ttl time.Duration) *updateCheckCache {
+	return &updateCheckCache{ttl: ttl}
+}
+
+// fresh 报告缓存是否还能用；能用时一并返回缓存里的最新发布与它的抓取时间。
+// 调用方必须持有 mu（或独占访问权）。
+func (c *updateCheckCache) fresh(feed string, now time.Time) (releaseInfo, time.Time, bool) {
+	if c.ttl <= 0 || !c.valid || c.feed != feed {
+		return releaseInfo{}, time.Time{}, false
+	}
+	age := now.Sub(c.at)
+	if age < 0 || age >= c.ttl {
+		return releaseInfo{}, time.Time{}, false
+	}
+	return c.latest, c.at, true
+}
+
+// store 记录一次成功查询。调用方必须持有 mu（或独占访问权）。
+func (c *updateCheckCache) store(feed string, latest releaseInfo, at time.Time) {
+	c.feed, c.latest, c.at, c.valid = feed, latest, at, true
+}
 
 type releaseInfo struct {
 	TagName     string `json:"tag_name"`
@@ -46,14 +96,9 @@ type releaseAsset struct {
 
 // handleUpdateCheck 返回「本机版本 / 最新版本 / 是否有更新」。
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
-	releases, err := s.fetchReleases(r.Context())
+	latest, checkedAt, cached, err := s.latestRelease(r.Context(), forceFromQuery(r))
 	if err != nil {
 		writeErr(w, 502, "update_check_failed", err.Error())
-		return
-	}
-	latest, ok := pickLatestRelease(releases)
-	if !ok {
-		writeErr(w, 502, "update_check_failed", "更新源里没有可用的发布版本")
 		return
 	}
 	writeJSON(w, 200, map[string]any{
@@ -64,17 +109,74 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		"releaseName":     latest.Name,
 		"releaseUrl":      latest.HTMLURL,
 		"publishedAt":     latest.PublishedAt,
-		"checkedAt":       time.Now().UTC().Format(time.RFC3339),
+		"checkedAt":       checkedAt.UTC().Format(time.RFC3339),
+		"cached":          cached,
 	})
+}
+
+// forceFromQuery 解析 ?force=1 / ?force=true：只认切换语义，别的值一律按「用缓存」处理。
+func forceFromQuery(r *http.Request) bool {
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("force"))) {
+	case "1", "true":
+		return true
+	}
+	return false
+}
+
+// latestRelease 是「检测更新」与「准备更新」共用的入口：命中缓存就直接复用，未命中才访问上游。
+// 返回值 fromCache 只用于让界面知道这次结果是不是缓存；force 为 true 时忽略缓存但仍然写缓存。
+// 失败结果不写缓存——偶发 502 不能被粘住 60 秒。
+func (s *Server) latestRelease(ctx context.Context, force bool) (releaseInfo, time.Time, bool, error) {
+	feed := s.releaseFeed()
+	cache := s.updateCheckCache
+	if cache == nil {
+		// New() 一定会初始化；保底直连，避免因为测试里手搓 Server 而 500。
+		latest, err := s.fetchLatestRelease(ctx)
+		return latest, time.Now().UTC(), false, err
+	}
+	// 全程持锁：既保证缓存字段的读写安全，也让并发请求只有一个真的去访问上游（单飞）。
+	// 命中缓存时只在锁内做几次比较，代价可以忽略；未命中时后来者排队等结果，而不是再打一次上游。
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if !force {
+		if latest, at, ok := cache.fresh(feed, time.Now()); ok {
+			return latest, at, true, nil
+		}
+	}
+	latest, err := s.fetchLatestRelease(ctx)
+	if err != nil {
+		return releaseInfo{}, time.Time{}, false, err
+	}
+	at := time.Now().UTC()
+	cache.store(feed, latest, at)
+	return latest, at, false, nil
+}
+
+// releaseFeed 返回实际使用的发布源：只认后端配置，绝不接受前端传入。
+func (s *Server) releaseFeed() string {
+	if feed := strings.TrimSpace(s.updateFeed); feed != "" {
+		return feed
+	}
+	return defaultUpdateFeed
+}
+
+// fetchLatestRelease 抓一次发布列表并挑出版本最大的非草稿条目。
+func (s *Server) fetchLatestRelease(ctx context.Context) (releaseInfo, error) {
+	releases, err := s.fetchReleases(ctx)
+	if err != nil {
+		return releaseInfo{}, err
+	}
+	latest, ok := pickLatestRelease(releases)
+	if !ok {
+		return releaseInfo{}, errNoUsableRelease
+	}
+	return latest, nil
 }
 
 // fetchReleases 拉取发布列表：地址只来自后端配置（默认项目自己的 Releases）。
 // 返回的 error 文本可以直接展示给用户，且不包含响应体，避免把发布源内容透出到界面。
 func (s *Server) fetchReleases(ctx context.Context) ([]releaseInfo, error) {
-	feed := strings.TrimSpace(s.updateFeed)
-	if feed == "" {
-		feed = defaultUpdateFeed
-	}
+	feed := s.releaseFeed()
 	client := &http.Client{Timeout: updateCheckTimeout}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feed, nil)
 	if err != nil {

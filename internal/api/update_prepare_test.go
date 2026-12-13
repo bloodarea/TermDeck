@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,6 +59,8 @@ func (f *updateFixture) serveRelease(t *testing.T, tag string, assets map[string
 			http.NotFound(w, r)
 			return
 		}
+		// 只数「发布列表」请求：资产下载走同一个 server，但不算一次上游查询。
+		f.feedHits.Add(1)
 		names := make([]string, 0, len(assets))
 		for asset := range assets {
 			names = append(names, asset)
@@ -209,6 +212,8 @@ func releaseAssets(t *testing.T, version string, pkg []byte, sumsOverride string
 type updateFixture struct {
 	accountFixture
 	cookie *http.Cookie
+	// feedHits 数「发布列表」被请求的次数：用来证明「检测更新」的缓存能在准备阶段复用。
+	feedHits atomic.Int32
 }
 
 func newUpdateFixture(t *testing.T) *updateFixture {
@@ -805,4 +810,163 @@ func mustAbs(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return abs
+}
+
+// —— 「检测更新」缓存与「准备更新」的协作 ——
+
+// 检测结果还新鲜时，准备阶段必须复用它：一次「检测 + 准备」只该打一次上游。
+func TestUpdatePrepareReusesFreshCheckCache(t *testing.T) {
+	f := newUpdateFixture(t)
+	pkg := zipFiles(t, standardPackageFiles(t, "0.9.0", store.SchemaVersion, "0.1.0"))
+	_, assets := releaseAssets(t, "0.9.0", pkg, "")
+	f.serveRelease(t, "v0.9.0", assets)
+
+	if body := decodeBody(t, f.do(t, "GET", "/api/update/check", 200)); body["cached"] != false {
+		t.Fatalf("first check must hit upstream, cached = %v", body["cached"])
+	}
+	if got := f.feedHits.Load(); got != 1 {
+		t.Fatalf("check upstream hits = %d, want 1", got)
+	}
+
+	if body := decodeBody(t, f.prepare(t, 200)); body["version"] != "0.9.0" {
+		t.Fatalf("prepare body = %v", body)
+	}
+	if got := f.feedHits.Load(); got != 1 {
+		t.Fatalf("prepare must reuse the fresh check result, upstream hits = %d, want 1", got)
+	}
+}
+
+// 缓存过期后，准备阶段必须自己重新抓一次。
+func TestUpdatePrepareFetchesWhenCheckCacheExpired(t *testing.T) {
+	f := newUpdateFixture(t)
+	f.server.updateCheckCache.ttl = 2 * time.Millisecond
+	pkg := zipFiles(t, standardPackageFiles(t, "0.9.0", store.SchemaVersion, "0.1.0"))
+	_, assets := releaseAssets(t, "0.9.0", pkg, "")
+	f.serveRelease(t, "v0.9.0", assets)
+
+	f.do(t, "GET", "/api/update/check", 200)
+	if got := f.feedHits.Load(); got != 1 {
+		t.Fatalf("check upstream hits = %d, want 1", got)
+	}
+	time.Sleep(20 * time.Millisecond)
+	f.prepare(t, 200)
+	if got := f.feedHits.Load(); got != 2 {
+		t.Fatalf("expired cache must make prepare refetch, upstream hits = %d, want 2", got)
+	}
+}
+
+// —— status 的 lastError / stagedBytes ——
+
+// writeLastErrorFile 在测试用的 updates 根下写一份启动器格式的失败记录。
+func writeLastErrorFile(t *testing.T, f *updateFixture, rec map[string]any) {
+	t.Helper()
+	if err := os.MkdirAll(f.server.updateRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(f.server.lastErrorPath(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// dirBytes 汇总目录下普通文件的字节数，用来独立核对 stagedBytes。
+func dirBytes(t *testing.T, root string) int64 {
+	t.Helper()
+	var total int64
+	err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			return infoErr
+		}
+		total += info.Size()
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+	return total
+}
+
+// 启动器回滚后写的 last-error.json 必须能被界面读到，超长 error 截断到 500 字符。
+func TestUpdateStatusReportsLauncherLastError(t *testing.T) {
+	f := newUpdateFixture(t)
+	longErr := strings.Repeat("启动器失败细节", 200) // 1400 字符
+	writeLastErrorFile(t, f, map[string]any{
+		"stage":  "verify",
+		"reason": "version_mismatch",
+		"error":  longErr,
+		"time":   "2026-12-13T00:00:00Z",
+	})
+
+	body := decodeBody(t, f.do(t, "GET", "/api/update/status", 200))
+	if body["state"] != "idle" {
+		t.Fatalf("state = %v", body["state"])
+	}
+	rec, ok := body["lastError"].(map[string]any)
+	if !ok {
+		t.Fatalf("lastError missing: %v", body)
+	}
+	if rec["stage"] != "verify" || rec["reason"] != "version_mismatch" || rec["time"] != "2026-12-13T00:00:00Z" {
+		t.Fatalf("lastError = %v", rec)
+	}
+	text, _ := rec["error"].(string)
+	runes := []rune(text)
+	if len(runes) != 500 {
+		t.Fatalf("error 应截断到 500 字符，实际 %d", len(runes))
+	}
+	if !strings.HasPrefix(longErr, text) {
+		t.Fatal("截断后必须是原文前缀")
+	}
+}
+
+// 失败记录缺失或损坏时 lastError 必须是 null：状态接口不能因为启动器的半截文件而报错。
+func TestUpdateStatusLastErrorIsNullWhenMissingOrBroken(t *testing.T) {
+	f := newUpdateFixture(t)
+	if value, ok := decodeBody(t, f.do(t, "GET", "/api/update/status", 200))["lastError"]; !ok || value != nil {
+		t.Fatalf("missing last-error.json must yield null, got %v", value)
+	}
+
+	if err := os.MkdirAll(f.server.updateRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.server.lastErrorPath(), []byte(`{"stage":"verify"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if value := decodeBody(t, f.do(t, "GET", "/api/update/status", 200))["lastError"]; value != nil {
+		t.Fatalf("broken last-error.json must yield null, got %v", value)
+	}
+}
+
+// stagedBytes 必须等于 staging 里真实落地的字节数，界面靠它显示「已下载多少」。
+func TestUpdateStatusReportsStagedBytes(t *testing.T) {
+	f := newUpdateFixture(t)
+	pkg := zipFiles(t, standardPackageFiles(t, "0.9.0", store.SchemaVersion, "0.1.0"))
+	_, assets := releaseAssets(t, "0.9.0", pkg, "")
+	f.serveRelease(t, "v0.9.0", assets)
+	f.prepare(t, 200)
+
+	body := decodeBody(t, f.do(t, "GET", "/api/update/status", 200))
+	got, ok := body["stagedBytes"].(float64)
+	if !ok {
+		t.Fatalf("stagedBytes missing: %v", body)
+	}
+	want := dirBytes(t, f.readPending(t).Staging)
+	if want == 0 || int64(got) != want {
+		t.Fatalf("stagedBytes = %v, want %d", body["stagedBytes"], want)
+	}
+
+	// idle 时没有 staging，必须是 0 而不是缺字段。
+	empty := newUpdateFixture(t)
+	if value := decodeBody(t, empty.do(t, "GET", "/api/update/status", 200))["stagedBytes"]; value != float64(0) {
+		t.Fatalf("idle stagedBytes = %v, want 0", value)
+	}
 }
