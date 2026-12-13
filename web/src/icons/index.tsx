@@ -346,9 +346,23 @@ export const IconPaneSearch = (p: IconProps) => (
   </Svg>
 )
 
-export const IconPaneTrash = (p: IconProps) => (
+/** 清屏：橡皮擦 + 台面基线，只表达「擦掉本地显示」，与删除/关闭区分。 */
+export const IconPaneClear = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M3 6h18M8 6V3h8v3M5 6l2 15h10l2-15M10 10v7M14 10v7" />
+    <g transform="rotate(-38 12 12)">
+      <rect x="4" y="9.4" width="16" height="6.2" rx="1.8" />
+      <path d="M9.6 9.4v6.2" />
+    </g>
+    <path d="M4.5 20.5h15" />
+  </Svg>
+)
+
+/** 关闭标签：窗口轮廓 + 关闭叉号，表达「关掉这个标签页」，不是删除会话。 */
+export const IconPaneCloseTab = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <path d="M3.5 8.5h17" />
+    <path d="M10 12l4 4M14 12l-4 4" />
   </Svg>
 )
 

@@ -163,10 +163,10 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | 方法 | 路径 | 用途 | 登录 | 请求要点 | 响应要点 |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/sessions` | 列表 | 是 | 查询参数 `q`（模糊匹配名称/主机/用户名）、`group`（精确分组） | `200`，`{"sessions":[…]}` |
-| POST | `/api/sessions` | 新建 | 是 | 会话字段 + 可选 `credential` | `201`，`{"session":{…}}` |
+| POST | `/api/sessions` | 新建 | 是 | 会话字段 + 可选 `credential` | `201`，`session` + 顶层 `warnings` |
 | GET | `/api/sessions/{id}` | 详情 | 是 | `id` 为会话 ID | `200`，`{"session":{…}}` |
-| PUT | `/api/sessions/{id}` | 整体覆盖 | 是 | 同新建；`credential` 省略表示保留原凭据 | `200`，`{"session":{…}}` |
-| PATCH | `/api/sessions/{id}` | 局部更新 | 是 | 仅 `name`/`color`/`group`/`remark`/`agentAllowed`/`encoding` | `200`，`{"session":{…}}` |
+| PUT | `/api/sessions/{id}` | 整体覆盖 | 是 | 同新建；`credential` 省略表示保留原凭据 | `200`，`session` + 顶层 `warnings` |
+| PATCH | `/api/sessions/{id}` | 局部更新 | 是 | 仅 `name`/`color`/`group`/`remark`/`agentAllowed`/`encoding` | `200`，`session` + 顶层 `warnings` |
 | DELETE | `/api/sessions/{id}` | 删除 | 是 | 无请求体 | `204`，同时关闭该会话的端口转发与 SSH 连接 |
 | POST | `/api/sessions/{id}/clone` | 复制 | 是 | `name`（新名字） | `201`，`{"session":{…}}` |
 | POST | `/api/sessions/reorder` | 分组内排序 | 是 | `group`、`ids`（必须同组且不重复） | `200`，`{"sessions":[…]}` |
@@ -180,6 +180,8 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | POST | `/api/sessions/{id}/trust-hostkey` | 首次信任主机密钥 | 是 | `host`/`port`/`keyType`/`fingerprint` | `204`；密钥不匹配或过期分别为 `422`/`409` |
 | PUT | `/api/sessions/{id}/hostkey` | 显式替换主机密钥 | 是 | 同上 | `204`，替换后关闭该会话已建立连接 |
 
+创建、整体更新与 PATCH 更新成功响应均另含顶层 `warnings` 数组，元素形如 `{"field":"loginScript","kind":"github_token","count":1}`。它只报字段、命中类别与数量，不包含匹配原文；无命中时为空数组。警告不改写或阻止 `name`、`remark`、`loginScript`、`presetScript` 的保存。
+
 会话列表对 agent 角色（`role == "agent"` 或 `agentScoped`）自动追加 `agent_allowed=1` 过滤；按 ID 直接访问不允许的会话返回 `403`（`internal/session/sqlite.go:93`–`96`、`:114`–`120`）。
 
 ### 3.3 端口转发与会话日志（会话附属资源）
@@ -190,9 +192,9 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | POST | `/api/portforwards` | 建转发 | 是 | 见 4.5 | `201`，转发对象 |
 | DELETE | `/api/portforwards/{id}` | 关转发 | 是 | `id` 为转发 ID | `204` |
 | GET | `/api/sessions/{id}/logs` | 会话转录列表 | 是 | 无参数 | `200`，`{"logs":[{"name","size","modTime"}]}` |
-| GET | `/api/sessions/{id}/logs/{name}` | 下载单份转录 | 是 | `name` 形如 `20260102-150405.log` | `200`，`text/plain` 附件；超 5 MiB 为 `413` |
+| GET | `/api/sessions/{id}/logs/{name}` | 下载单份转录 | 是 | `name` 含纳秒时间戳，例如 `20260102-150405.123456789.log` | `200`，`text/plain` 附件；读时脱敏；超 5 MiB 为 `413` |
 
-转发对象只存在于内存，进程重启即消失（`internal/api/advanced_api.go:3`）；本地监听型转发（`local`/`dynamic`）强制绑定回环地址（`internal/ssh/forward.go:81`–`85`）。
+日志文件在写入时经隐私引擎与 Vault 精确凭据值脱敏；下载时还会对已有文件再次读时脱敏，不提供原文下载。历史文件本身不会因新规则而改写。转发对象只存在于内存，进程重启即消失（`internal/api/advanced_api.go:3`）；本地监听型转发（`local`/`dynamic`）强制绑定回环地址（`internal/ssh/forward.go:81`–`85`）。
 
 ### 3.4 终端与 WebSocket
 
@@ -239,12 +241,14 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | 方法 | 路径 | 用途 | 登录 | 请求要点 | 响应要点 |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/quick-commands` | 列模板 | 是 | 无参数 | `200`，`{"commands":[…]}` |
-| POST | `/api/quick-commands` | 新建模板 | 管理员 | `name`、`command`、`group`、`sortOrder` | `201`，`{"command":{…}}` |
-| PUT | `/api/quick-commands/{id}` | 更新模板 | 管理员 | 同上 | `200`，`{"command":{…}}` |
+| POST | `/api/quick-commands` | 新建模板 | 管理员 | `name`、`command`、`group`、`sortOrder` | `201`，`command` 对象命中时含 `warnings` |
+| PUT | `/api/quick-commands/{id}` | 更新模板 | 管理员 | 同上 | `200`，`command` 对象命中时含 `warnings` |
 | DELETE | `/api/quick-commands/{id}` | 删除模板 | 管理员 | 无请求体 | `204` |
 | POST | `/api/commands/batch` | 批量下发 | 是 | `sessionIds`（≤100、不重复）、`command`（≤4096）、`confirm`（必须 true） | `200`，`{"results":[…]}` |
 
 批量下发只写入**当前用户已打开的终端通道**，不新建连接；没有活动通道时单项 `error` 为 `no_active_terminal`，背压时为 `backpressure`（`internal/api/round6_api.go:182`–`202`）。
+
+快捷命令 POST/PUT 的保存响应为 `{"command":{…,"warnings":[…]}}`；命中时每项包含 `field`、`kind`、`count`，其中字段名为 `command`，不含命中原文。无命中时空数组会省略。保存的命令原文保持不变，审计只记录告警统计。
 
 ### 3.8 偏好与备份
 
@@ -274,7 +278,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/audit` | 读审计 | 管理员 | 查询参数 `limit`（1–1000，默认 50） | `200`，`{"entries":[{"at","actor","action","target","result"}]}` |
 
-审计条目**只**暴露这五个字段，角色、明细、远端地址在 JSON 中被 `-` 排除（`internal/store/store.go:94`–`103`、`:156`–`170`）。
+审计条目**只**暴露这五个字段，角色、明细、远端地址在 JSON 中被 `-` 排除（`internal/store/store.go:94`–`103`、`:156`–`170`）。隐私规则新增动作 `privacy.rule.create`、`privacy.rule.update`、`privacy.rule.delete`；其审计明细仅记 `id`、`name`、`kind`、`type`，不记录 `pattern`。配置告警审计只包含字段、类别与数量，不包含原文。
 
 ### 3.10 安全与保险库
 
@@ -285,6 +289,19 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | POST | `/api/auth/unlock-recovery` | 用恢复码解锁 | 管理员 | `recoveryCode` | `200`，`{"unlocked":true}` |
 
 `recoveryCode` 是唯一一次明文返回恢复码的字段，其余时间不可再读（`internal/api/security_vault.go:150`–`153`）。失败计数与登录限流共用同一个限流器（`internal/api/security_vault.go:176`–`197`）。
+
+### 3.11 隐私规则
+
+以下路由均要求已登录管理员。规则变更会刷新服务端当前使用的规则快照；规则正文应按敏感配置对待。
+
+| 方法 | 路径 | 用途 | 登录 | 请求要点 | 响应要点 |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/api/privacy/rules` | 列出规则 | 管理员 | 无参数 | `200`，`{"rules":[…]}` |
+| POST | `/api/privacy/rules` | 新建规则 | 管理员 | 规则字段，见下 | `201`，`{"rule":{…}}` |
+| PUT | `/api/privacy/rules/{id}` | 更新规则 | 管理员 | 规则字段，`id` 为规则 ID | `200`，`{"rule":{…}}` |
+| DELETE | `/api/privacy/rules/{id}` | 删除规则 | 管理员 | `id` 为规则 ID | `204` |
+
+规则对象字段：`id`、`name`、`kind`、`type`、`pattern`、`caseInsensitive`、`wholeWord`、`action`、`enabled`、`sortOrder`、`createdAt`、`updatedAt`。写请求使用除 `id`、`createdAt`、`updatedAt` 外的字段。`type` 为 `word`/`prefix`/`regex`；`action` 为 `mask`/`warn`/`allow`/`block`。最多 32 条；`prefix` 长度为 3–64，匹配尾部至少 8 位；`regex` 最长 300 字符，必须可编译且不可匹配空串；`word` 至少 2 个字符。无效输入返回 `422 invalid`，不存在的规则返回 `404 not_found`。
 
 ---
 

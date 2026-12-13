@@ -28,7 +28,7 @@ import (
 	"termdeck/internal/vault"
 )
 
-const Version = "0.1.1-alpha.3"
+const Version = "0.2.0-alpha.1"
 
 type Server struct {
 	cfg         config.Config
@@ -87,6 +87,9 @@ func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store
 	s := &Server{cfg: cfg, sessions: repo, auth: a, st: st, log: log, started: time.Now(), loginLimits: newLoginLimiter(), hub: sshhub.New(repo, st), quick: quickcmd.New(st), ctx: ctx, cancel: cancel, launchToken: newLaunchToken(), updateFeed: cfg.UpdateFeed, launcherVersion: strings.TrimSpace(os.Getenv("TERMDECK_LAUNCHER_VERSION")), updateRoot: updateRootFor(cfg.DBPath), updateCheckCache: newUpdateCheckCache(updateCheckTTL), exitCh: make(chan struct{})}
 	s.inputGate = newInputGate()
 	if st != nil {
+		if err := s.reloadPrivacyRules(ctx); err != nil {
+			log.Warn("privacy rules could not be loaded; retaining current scanner")
+		}
 		s.inputAudits = newInputAuditor(st, log)
 	}
 	s.forwards = sshhub.NewForwards(s.hub, func(f sshhub.Forward) {
@@ -213,6 +216,10 @@ func (s *Server) protected(w http.ResponseWriter, r *http.Request) {
 			s.handleWS(w, r)
 		}
 	default:
+		if r.URL.Path == "/api/privacy/rules" || strings.HasPrefix(r.URL.Path, "/api/privacy/rules/") {
+			s.handlePrivacyRules(w, r)
+			return
+		}
 		if r.URL.Path == "/api/quick-commands" || strings.HasPrefix(r.URL.Path, "/api/quick-commands/") {
 			s.handleQuickCommands(w, r)
 			return

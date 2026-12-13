@@ -24,6 +24,7 @@
 8. **危险操作二次确认** — 删除文件、批量下发命令等必须在 UI 上有确认步骤，并在后端留下审计记录。
 9. **一次只查一件事** — 逆向类工具每次调用产出 Evidence，先定问题再选工具；禁止无目的全量 dump。
 10. **公开面不出现参考来源** — 发布到仓库的内容（含代码注释、README、`docs/`、`LICENSE`）只描述本项目自身的设计与实现；来源分析、对照记录与素材取证一律留在 `docs/internal/` 或本地研究目录。
+11. **发版本先读 `SEMANTIC.md`** — 所有对外发布（安装包、引擎/启动器、Git Tag、CHANGELOG、`version.json`）的版本号必须遵循 [SEMANTIC.md](SEMANTIC.md) 的 SemVer 2.0.0 规则，不得为「看起来更新」随意递增数字。
 
 ## 绝对不能做的
 
@@ -52,8 +53,21 @@
 | 部署形态 | 启动器 + 引擎两个可执行文件；引擎托管前端静态产物，默认监听 `127.0.0.1:49467` |
 | 数据目录 | `data/`：数据库、保险库密钥、日志、本地文件栏（全部不入库） |
 
+## 发布与版本命名
+
+权威规则：[SEMANTIC.md](SEMANTIC.md)（Semantic Versioning 2.0.0）。要点：
+
+1. 产品版本用 `MAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N][+build]`；三段核心数字不带前导零，不得出现第四段。
+2. 兼容性判断优先：不兼容的公共 API/行为变更 → `MAJOR`；向后兼容的新功能 → `MINOR`；向后兼容的修复 → `PATCH`。一次发布包含多种变更时按最高级别取号。
+3. Git Tag 用 `vX.Y.Z`（如 `v1.2.3`）；安装包名、程序内部版本字段、`version.json` 的 `version` 用不带 `v` 的 `X.Y.Z`。
+4. 预发布阶段标识 `alpha`/`beta`/`rc` 加递增序号；阶段切换时序号从 1 重新开始；已发布的版本号不可复用、不可覆盖。
+5. 相同代码重新构建不递增产品版本，用构建元数据（`+build.N` / `+sha.<commit>`）或 CI 编号区分。
+6. `version.json` 的 `dataVersion` 是**数据结构版本**，与产品版本独立演进，不参与 SemVer 比较。
+7. 发布前同步 `CHANGELOG.md`，并按 `docs/developer-guide` 的发布清单核对产物与校验文件。
+
 ## 文档索引
 
 - 项目入口：[README.md](README.md) / [README.zh.md](README.zh.md)
 - 公开文档：[docs/README.md](docs/README.md)
 - 过程与方案（本地，不入库）：`docs/internal/README.md`
+- 版本命名规范：[SEMANTIC.md](SEMANTIC.md)

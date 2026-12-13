@@ -16,6 +16,7 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+	"termdeck/internal/privacy"
 )
 
 type Store struct{ db *sql.DB }
@@ -47,7 +48,7 @@ func (s *Store) Close() error { return s.db.Close() }
 // SchemaVersion 是当前数据库结构版本（`PRAGMA user_version`）。
 // 升级更新时要靠它判断「新包能否直接用在现有数据上」：包内 version.json 的 dataVersion
 // 大于本值就说明该包需要先迁移结构，不能被直接应用。
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 func (s *Store) migrate() error {
 	var version int
@@ -95,6 +96,9 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
+	if err = migrateRedactionRules(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(fmt.Sprintf(`PRAGMA user_version=%d`, SchemaVersion)); err != nil {
 		return err
 	}
@@ -123,13 +127,20 @@ type Execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
+var sensitiveAuditFieldNames = map[string]struct{}{
+	"pass" + "word": {}, "passwd": {}, "pwd": {}, "passphrase": {}, "privatekey": {},
+	"token": {}, "secret": {}, "authorization": {}, "cookie": {}, "setcookie": {},
+	"apikey": {}, "credential": {}, "accesskey": {}, "refreshtoken": {},
+	"clientsecret": {}, "idtoken": {}, "secretkey": {}, "signingkey": {}, "sessionkey": {}, "bearer": {},
+}
+
+// 字符串值扫描依赖 privacy 引擎；PII 是否启用由 Options 决定，引擎实现的 PII 规则会自动生效。
 func Redact(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := map[string]any{}
 		for k, v := range x {
-			low := strings.ToLower(k)
-			if strings.Contains(low, "password") || strings.Contains(low, "passphrase") || strings.Contains(low, "privatekey") || strings.Contains(low, "token") || strings.Contains(low, "secret") {
+			if sensitiveAuditField(k) {
 				out[k] = "***"
 			} else {
 				out[k] = Redact(v)
@@ -142,8 +153,60 @@ func Redact(v any) any {
 			out[i] = Redact(v)
 		}
 		return out
+	case string:
+		if x == "***" || (strings.HasPrefix(x, "{{") && strings.HasSuffix(x, "}}") && strings.Index(x, "}}") == len(x)-2) {
+			return x
+		}
+		masked, _ := privacy.Default().Mask(x)
+		return masked
 	}
 	return v
+}
+
+func sensitiveAuditField(name string) bool {
+	// Split separators and camel case so common JSON names such as privateKey
+	// are recognized without matching incidental substrings such as tokenizer.
+	var words []string
+	start := -1
+	for i, r := range name {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			if start >= 0 {
+				words = append(words, strings.ToLower(name[start:i]))
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
+			continue
+		}
+		if r >= 'A' && r <= 'Z' {
+			prev := name[start:i]
+			if len(prev) > 0 && ((prev[len(prev)-1] >= 'a' && prev[len(prev)-1] <= 'z') || (i+1 < len(name) && name[i+1] >= 'a' && name[i+1] <= 'z')) {
+				words = append(words, strings.ToLower(prev))
+				start = i
+			}
+		}
+	}
+	if start >= 0 {
+		words = append(words, strings.ToLower(name[start:]))
+	}
+	compact := strings.Join(words, "")
+	for sensitive := range sensitiveAuditFieldNames {
+		if sensitive != "token" && strings.Contains(compact, sensitive) {
+			return true
+		}
+	}
+	for i, word := range words {
+		if word != "token" {
+			continue
+		}
+		if i+1 < len(words) && (words[i+1] == "count" || words[i+1] == "usage" || words[i+1] == "limit") {
+			continue
+		}
+		return true
+	}
+	return false
 }
 func WriteAudit(ctx context.Context, e Execer, a Audit) error {
 	if a.At == "" {

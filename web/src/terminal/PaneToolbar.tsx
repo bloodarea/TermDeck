@@ -9,7 +9,7 @@ import {
   IconPaneHierarchy as IconHierarchy,
   IconPaneDownload as IconDownload,
   IconPaneSearch as IconSearch,
-  IconPaneTrash as IconTrash,
+  IconPaneCloseTab as IconCloseTab,
   IconPaneSplitVertical as IconSplitVertical,
   IconPaneSplitHorizontal as IconSplitHorizontal,
   IconPaneMaximize as IconMaximize,
@@ -26,7 +26,7 @@ export interface PaneToolbarProps {
   onHierarchy: () => void
   onDownload: () => void
   onSearch: () => void
-  onDelete: () => void
+  onCloseTab: () => void
   onSplit: (mode: 'vertical' | 'horizontal') => void
   /** 传输任务：计数与开关，图标放在会话层级左侧 */
   transferDone?: number
@@ -62,7 +62,7 @@ export function PaneActionIcons({
   onHierarchy,
   onDownload,
   onSearch,
-  onDelete,
+  onCloseTab,
   onSplit,
   transferDone = 0,
   transferTotal = 0,
@@ -99,9 +99,9 @@ export function PaneActionIcons({
         title={t("搜索")} aria-label={t("搜索")} aria-pressed={isSearchOpen} onClick={onSearch}>
         <IconSearch size={18} />
       </button>
-      <button type="button" className="pane-action-button" data-testid="pane-toolbar-delete"
-        title={t("删除")} aria-label={t("删除")} onClick={onDelete}>
-        <IconTrash size={18} />
+      <button type="button" className="pane-action-button" data-testid="pane-toolbar-close-tab"
+        title={t("关闭标签")} aria-label={t("关闭标签（会话保留）")} onClick={onCloseTab}>
+        <IconCloseTab size={18} />
       </button>
       <button type="button" className="pane-action-button" data-testid="btn-split-vertical"
         title={t("垂直分屏")} aria-label={t("垂直分屏")} onClick={() => onSplit('vertical')}>

@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"termdeck/internal/privacy"
 )
 
 // MaxAuditCommandBytes 是单条审计命令的字节上限；超出部分丢弃并通过 truncated 标记。
@@ -21,7 +23,7 @@ var (
 	// URL userinfo（协议://用户:密码@主机）：只替换密码部分。
 	urlUserInfoRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://)([^\s/:@]+):([^\s/@]*)@`)
 	// 敏感 header 前缀（含冒号与空白）；值由 headerValueEnd 按引号上下文切出。
-	headerNameRe = regexp.MustCompile(`(?i)\b((?:proxy-?)?authorization|[A-Za-z0-9_.-]*(?:api[-_]?key|token|secret|cookie)[A-Za-z0-9_.-]*)(\s*:\s*)`)
+	headerNameRe = regexp.MustCompile(`(?i)\b((?:proxy-?)?authorization|[A-Za-z0-9_.-]*(?:api[-_]?key|token|secret|cookie)[A-Za-z0-9_.-]*)(\s*[:=]\s*)`)
 	// 显式凭据参数：--password=xxx / --token xxx / --api-key xxx 等。
 	flagSecretRe = regexp.MustCompile(`(?i)(--(?:password|passwd|pass|passphrase|token|api[-_]?key|apikey|secret|auth[-_]?token|access[-_]?token|refresh[-_]?token|client[-_]?secret|private[-_]?key)(?:=|\s+))("[^"]*"|'[^']*'|[^\s"']+)`)
 	// 环境变量赋值：NAME=value；NAME 是否凭据名由 isSecretEnvName 判断。
@@ -31,6 +33,9 @@ var (
 	// mysql 家族 -p<值> 与 -p <值>。
 	mysqlAttachedRe = regexp.MustCompile(`(^|\s)-p([^\s]+)`)
 	mysqlSeparateRe = regexp.MustCompile(`(^|\s)-p\s+([^\s]+)`)
+	// curl basic-auth and cookie flags. User passwords retain the username and colon.
+	userFlagRe   = regexp.MustCompile(`(?i)(^|\s)(-u|--user)(=|\s+)("[^"]*"|'[^']*'|[^\s"']+)`)
+	cookieFlagRe = regexp.MustCompile(`(?i)(^|\s)(-b|--cookie)(=|\s+)("[^"]*"|'[^']*'|[^\s"']+)`)
 )
 
 // mysqlPasswordFamily 是 -p 表示口令（而不是端口）的命令名集合。
@@ -94,6 +99,26 @@ func maskValues(s string) string {
 	s = privateKeyBlockRe.ReplaceAllString(s, "<private key blocked>")
 	s = urlUserInfoRe.ReplaceAllString(s, "$1$2:***@")
 	s = maskHeaderValues(s)
+	if hasCurlFamily(s) {
+		s = userFlagRe.ReplaceAllStringFunc(s, func(match string) string {
+			g := userFlagRe.FindStringSubmatch(match)
+			value := unquoteFlagValue(g[4])
+			if colon := strings.IndexByte(value, ':'); colon >= 0 {
+				value = value[:colon+1] + "***"
+			} else {
+				value = "***"
+			}
+			return g[1] + g[2] + g[3] + wrapLike(g[4], value)
+		})
+		s = cookieFlagRe.ReplaceAllStringFunc(s, func(match string) string {
+			g := cookieFlagRe.FindStringSubmatch(match)
+			value := unquoteFlagValue(g[4])
+			if !strings.Contains(value, "=") {
+				return match // curl also accepts a cookie file path.
+			}
+			return g[1] + g[2] + g[3] + wrapLike(g[4], maskCookiePairs(value))
+		})
+	}
 	s = flagSecretRe.ReplaceAllStringFunc(s, func(match string) string {
 		g := flagSecretRe.FindStringSubmatch(match)
 		return g[1] + maskValue(g[2])
@@ -113,7 +138,55 @@ func maskValues(s string) string {
 		}
 		return g[1] + maskValue(g[2])
 	})
-	return s
+	return maskCredentialFormats(s)
+}
+
+func maskCredentialFormats(s string) (out string) {
+	out = s
+	defer func() {
+		if recover() != nil {
+			out = s
+		}
+	}()
+	masked, _ := privacy.Default().Mask(s)
+	return masked
+}
+
+func unquoteFlagValue(value string) string {
+	if len(value) >= 2 && ((value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'')) {
+		return value[1 : len(value)-1]
+	}
+	return value
+}
+
+func wrapLike(original, value string) string {
+	if len(original) >= 2 && original[0] == original[len(original)-1] && (original[0] == '"' || original[0] == '\'') {
+		return string(original[0]) + value + string(original[0])
+	}
+	return value
+}
+
+func maskCookiePairs(value string) string {
+	parts := strings.Split(value, ";")
+	for i, part := range parts {
+		if eq := strings.IndexByte(part, '='); eq >= 0 {
+			parts[i] = part[:eq+1] + "***"
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
+func hasCurlFamily(s string) bool {
+	for _, field := range strings.Fields(s) {
+		field = strings.Trim(field, `"'`)
+		if i := strings.LastIndexAny(field, `/\`); i >= 0 {
+			field = field[i+1:]
+		}
+		if strings.EqualFold(strings.TrimRight(field, ";,"), "curl") {
+			return true
+		}
+	}
+	return false
 }
 
 // maskValue 保留原引号风格，只把内容换成 ***。
@@ -165,6 +238,10 @@ func maskHeaderValues(s string) string {
 		}
 		name := strings.ToLower(s[nameStart:nameEnd])
 		quote, inQuote := quoteStateAt(s, nameStart)
+		// An open quote without a matching close is not reliable header context.
+		if inQuote && strings.IndexByte(s[valueStart:], quote) < 0 {
+			inQuote = false
+		}
 		valueEnd := headerValueEnd(s, valueStart, inQuote, quote)
 		value := s[valueStart:valueEnd]
 		masked := maskValue(value)
@@ -192,6 +269,10 @@ func maskAuthorizationValue(s string, end int, value string, inQuote bool) (stri
 	if len(raw) >= 2 && (raw[0] == '\'' || raw[0] == '"') && raw[len(raw)-1] == raw[0] {
 		quote = raw[0]
 		raw = raw[1 : len(raw)-1]
+	} else if len(raw) > 0 && (raw[0] == '\'' || raw[0] == '"') {
+		// An unclosed value quote must not hide the scheme and leave the next
+		// credential word unmasked. Discard only that uncertain opening quote.
+		raw = raw[1:]
 	}
 	wrap := func(v string) string {
 		if quote != 0 {
@@ -211,10 +292,7 @@ func maskAuthorizationValue(s string, end int, value string, inQuote bool) (stri
 		for next < len(s) && (s[next] == ' ' || s[next] == '\t') {
 			next++
 		}
-		tokenEnd := next
-		for tokenEnd < len(s) && s[tokenEnd] != ' ' && s[tokenEnd] != '\t' {
-			tokenEnd++
-		}
+		tokenEnd := shellWordEnd(s, next)
 		if tokenEnd > next {
 			return strings.TrimSpace(raw) + " " + maskValue(s[next:tokenEnd]), tokenEnd
 		}
@@ -250,17 +328,24 @@ func headerValueEnd(s string, start int, inQuote bool, quote byte) int {
 		if i := strings.IndexByte(s[start+1:], q); i >= 0 {
 			return start + 1 + i + 1
 		}
-		return len(s)
+		return shellWordEnd(s, start)
 	}
 	if inQuote {
 		if i := strings.IndexByte(s[start:], quote); i >= 0 {
 			return start + i
 		}
-		return len(s)
+		// A stray quote earlier in a command (for example in "don't") can make
+		// shell quote state unknowable. Fail closed for this word, not the rest
+		// of the command, so later command structure remains auditable.
+		return shellWordEnd(s, start)
 	}
+	return shellWordEnd(s, start)
+}
+
+func shellWordEnd(s string, start int) int {
 	for i := start; i < len(s); i++ {
 		switch s[i] {
-		case ' ', '\t', '\r', '\n':
+		case ' ', '\t', '\r', '\n', ';', '|', '&', '<', '>':
 			return i
 		}
 	}
@@ -270,24 +355,31 @@ func headerValueEnd(s string, start int, inQuote bool, quote byte) int {
 // quoteStateAt 判断 idx 之前是否处于未闭合的单/双引号里。
 func quoteStateAt(s string, idx int) (byte, bool) {
 	var single, double bool
+	var reliable bool
 	for i := 0; i < idx && i < len(s); i++ {
 		switch s[i] {
 		case '\\':
 			i++
 		case '\'':
 			if !double {
+				if !single {
+					reliable = i == 0 || strings.ContainsRune(" \t;|&<>=", rune(s[i-1]))
+				}
 				single = !single
 			}
 		case '"':
 			if !single {
+				if !double {
+					reliable = i == 0 || strings.ContainsRune(" \t;|&<>=", rune(s[i-1]))
+				}
 				double = !double
 			}
 		}
 	}
-	if single {
+	if single && reliable {
 		return '\'', true
 	}
-	if double {
+	if double && reliable {
 		return '"', true
 	}
 	return 0, false

@@ -65,7 +65,7 @@ TermDeck **没有配置文件**，全部运行参数来自环境变量，在 `co
 | `termdeck.db-shm` | 首次写入后 | SQLite 共享内存索引文件 | 禁止提交；单独拷走无意义 |
 | `vault.key` | 首次初始化管理员时 | 保险库主密钥的密码包裹文件（含 KDF 参数与盐） | **禁止提交、禁止外传**；丢了等于所有已存凭据不可恢复 |
 | `initial-admin.txt` | 仅在自动生成口令时 | 首次管理员用户名与口令，权限 `0600` | **首次登录后立即删除**；禁止提交 |
-| `logs/<sessionId>/<YYYYMMDD-HHMMSS>.log` | 会话开启转录时 | 终端输出转录，写入前按当前会话凭据做脱敏 | **禁止提交、禁止外传**；可能含主机名、路径、命令输出 |
+| `logs/<sessionId>/<YYYYMMDD-HHMMSS.nanoseconds[-序号]>.log` | 会话开启转录时 | 终端输出转录，写入前按隐私规则与当前会话凭据做脱敏 | **禁止提交、禁止外传**；可能含主机名、路径、命令输出 |
 | `local/` | 首次文件操作 | `TERMDECK_LOCAL_ROOT` 根目录，权限 `0700` | 按业务数据处置 |
 | `local/.tmp/` | 传输任务开始时 | 本地下载的暂存区，文件名 `<transferId>.part` | 运行期临时文件，可清理 |
 | `local/.tmp/` 之外的 `.termdeck-<id>.tmp` | 浏览器上传时 | 远端暂存文件（在目标机同目录），成功后原子改名 | 出现在**远端主机**，失败会自动清理 |
@@ -74,10 +74,18 @@ TermDeck **没有配置文件**，全部运行参数来自环境变量，在 `co
 
 - 数据库目录以 `0700` 创建，连接建立后立即执行 `PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`（`internal/store/store.go:23`–`35`）。因此备份时**必须**同时处理 `-wal`/`-shm`，或先停进程。
 - `vault.key` 以 `O_EXCL` + `0600` 创建，只允许在初始化阶段生成一次；后续解锁失败**不会**覆盖它（`internal/vault/vault.go:109`–`112`、文件头注释）。
-- 转录文件名固定为 `20060102-150405.log`，目录名为会话 ID，且只接受匹配 `^[A-Za-z0-9._-]{1,128}\.log$` 的文件名（`internal/transcript/transcript.go:25`、`:53`）。单份日志读取上限 5 MiB（`internal/transcript/transcript.go:23`）。
+- 转录文件名含纳秒时间戳，碰撞时追加序号，并以独占创建避免覆盖；目录名为会话 ID，且只接受匹配 `^[A-Za-z0-9._-]{1,128}\.log$` 的文件名（`internal/transcript/transcript.go:25`、`:93`–`:115`）。单份日志读取上限 5 MiB（`internal/transcript/transcript.go:23`）。
 - `.tmp` 是保留目录：既不能被 `/api/local/*` 列出，也不能作为路径访问（`internal/sftp/local.go:41`、`:77`）。
 
-### 2.3 绝不能入库的东西
+### 2.3 隐私与脱敏
+
+服务端隐私引擎对已识别的凭据格式和 Vault 中精确凭据值执行脱敏，覆盖 PEM、URL userinfo、JWT，以及 OpenAI、GitHub/GitLab、npm/PyPI、Hugging Face、Google、AWS、阿里云、腾讯云、Slack、Stripe、SendGrid、Mailgun 等常见令牌或密钥格式，也识别 Bearer/Basic、URL 查询参数及赋值式。PII 默认策略为：邮箱、手机号、通过校验位的身份证号与通过 Luhn 校验的银行卡号进行遮挡；中文人名仅告警，不改写。`***` 表示对应内容被替换，不是原值的一部分。自动识别旨在降低意外泄漏风险，不代表能识别所有任意文本中的秘密。
+
+可由管理员通过 `GET/POST /api/privacy/rules` 与 `PUT/DELETE /api/privacy/rules/{id}` 管理自定义规则，详见 [HTTP 接口参考](./http-api.md)。规则类型为 `word`、`prefix`、`regex`，动作支持 `mask`、`warn`、`allow`、`block`，总数最多 32 条；prefix 长度 3–64 且匹配尾部至少 8 位，regex 最长 300 字符且必须可编译、不可匹配空串。规则应用于服务端扫描链路；它不是界面隐藏机制。
+
+界面层不隐藏敏感值，**安全边界在服务端处理与持久化层**。日志下载时会重新脱敏，但已有日志文件不会被原地改写；日志文件名、权限（`0600`）、路径隔离与单文件 5 MiB 限制保持不变。配置导出与全量备份会包含登录脚本、备注与快捷命令等用户保存的原文（也可能含手写凭据），但不包含 Vault 密文；不要把可执行配置当保险库使用，凭据请存入保险库，并妥善保护导出文件。
+
+### 2.4 绝不能入库的东西
 
 仓库 `.gitignore` 已经覆盖 `/data/`、`*.db`、`*.db-wal`、`*.db-shm`、`*.log`、`*.key`、`.env`、`*.pem`。即使如此，仍请注意：
 

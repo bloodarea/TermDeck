@@ -4,6 +4,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -161,6 +162,21 @@ func TestTerminalInputAuditMaskedAndTruncated(t *testing.T) {
 	if got := countTerminalAudit(t, s, "sess-audit"); got != 2 {
 		t.Fatalf("两条回车应各记一条审计，实际 %d 条", got)
 	}
+
+	// 输入行自身溢出时，仅保留缓冲前缀并在审计内容中显式标注。
+	long = strings.Repeat("y", maxPendingLineBytes+64)
+	wsSend(t, conn, terminal.TypeData, "", "audit-1", map[string]string{"data": base64.StdEncoding.EncodeToString([]byte(long + "\r"))})
+	detail = waitTerminalAudit(t, s, "sess-audit", func(m map[string]any) bool {
+		command, _ := m["command"].(string)
+		truncated, _ := m["truncated"].(bool)
+		return truncated && strings.HasSuffix(command, "…[truncated]")
+	})
+	if command, _ := detail["command"].(string); strings.Contains(command, "y") && !strings.HasSuffix(command, "…[truncated]") {
+		t.Fatal("溢出行审计必须保留前缀并显式标注截断")
+	}
+	if got := countTerminalAudit(t, s, "sess-audit"); got != 3 {
+		t.Fatalf("溢出行应留下审计，实际 %d 条", got)
+	}
 }
 
 func TestTerminalInputBusyRejectsOtherClient(t *testing.T) {
@@ -279,6 +295,128 @@ func TestTerminalSecretPromptNotAudited(t *testing.T) {
 	}
 }
 
+func TestTerminalSecretPromptFormats(t *testing.T) {
+	positives := []struct {
+		name string
+		out  string
+	}{
+		{name: "ansi password", out: "\x1b]0;remote title\x07\x1b[1;32mPassword:\x1b[0m \x1b[K"},
+		{name: "passphrase without colon", out: "Enter passphrase for key '/home/u/.ssh/id_rsa'"},
+		{name: "pin", out: "PIN: "},
+		{name: "otp", out: "Enter OTP: "},
+		{name: "verification code", out: "Verification code: "},
+		{name: "chinese password", out: "请输入密码："},
+		{name: "sudo", out: "[sudo] password for alice: "},
+		{name: "ssh keygen", out: "Enter passphrase (empty for no passphrase): "},
+	}
+
+	for _, tc := range positives {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ts, _, _, admin, _ := apiFixture(t)
+			ptys := &fakePTYs{}
+			s.termFactory = ptys.factory()
+			conn := wsDial(t, ts, admin)
+			const sessionID = "sess-prompt-positive"
+			wsSend(t, conn, terminal.TypeOpen, sessionID, "prompt-1", map[string]int{"cols": 80, "rows": 24})
+			wsState(t, conn, "prompt-1", "connected")
+			ptys.last().emit(tc.out)
+			const fakeSecret = "fake-secret-value"
+			wsSend(t, conn, terminal.TypeData, "", "prompt-1", map[string]string{"data": base64.StdEncoding.EncodeToString([]byte(fakeSecret + "\r"))})
+			wsSend(t, conn, terminal.TypeData, "", "prompt-1", map[string]string{"data": base64.StdEncoding.EncodeToString([]byte("echo visible-audit\r"))})
+			waitTerminalAudit(t, s, sessionID, func(m map[string]any) bool { return m["command"] == "echo visible-audit" })
+			if countTerminalAudit(t, s, sessionID) != 1 {
+				t.Fatal("提示后的输入必须跳过审计，后续普通命令仍应记录")
+			}
+			var leaked int
+			if err := s.st.DB().QueryRow(`SELECT COUNT(*) FROM audit_log WHERE target=? AND detail_json LIKE ?`, sessionID, "%"+fakeSecret+"%").Scan(&leaked); err != nil {
+				t.Fatal(err)
+			}
+			if leaked != 0 {
+				t.Fatal("提示后的假口令不得出现在审计里")
+			}
+			if !strings.Contains(ptys.last().received(), fakeSecret) {
+				t.Fatal("敏感输入仍应完整写入 PTY")
+			}
+		})
+	}
+}
+
+func TestTerminalSecretPromptFalsePositivesAndExpiry(t *testing.T) {
+	negatives := []struct {
+		name string
+		out  string
+	}{
+		{name: "error code", out: "error code: "},
+		{name: "status code", out: "status code: "},
+		{name: "manual option", out: "--password:"},
+		{name: "ordinary command", out: "$ "},
+		{name: "echo text", out: "echo password: x"},
+		{name: "url", out: "https://example.test/path"},
+		{name: "version", out: "version 1.2.3"},
+		{name: "progress carriage return", out: "Password: 99%\r"},
+	}
+
+	for _, tc := range negatives {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ts, _, _, admin, _ := apiFixture(t)
+			ptys := &fakePTYs{}
+			s.termFactory = ptys.factory()
+			conn := wsDial(t, ts, admin)
+			const sessionID = "sess-prompt-negative"
+			wsSend(t, conn, terminal.TypeOpen, sessionID, "prompt-2", map[string]int{"cols": 80, "rows": 24})
+			wsState(t, conn, "prompt-2", "connected")
+			ptys.last().emit(tc.out)
+			wsSend(t, conn, terminal.TypeData, "", "prompt-2", map[string]string{"data": base64.StdEncoding.EncodeToString([]byte("echo ordinary-audit\r"))})
+			waitTerminalAudit(t, s, sessionID, func(m map[string]any) bool { return m["command"] == "echo ordinary-audit" })
+			if countTerminalAudit(t, s, sessionID) != 1 {
+				t.Fatal("普通输入不可被误吞为提示口令")
+			}
+		})
+	}
+
+	// 新的非提示输出行会使较早的口令提示失效。
+	t.Run("new output expires prompt", func(t *testing.T) {
+		s, ts, _, _, admin, _ := apiFixture(t)
+		ptys := &fakePTYs{}
+		s.termFactory = ptys.factory()
+		conn := wsDial(t, ts, admin)
+		const sessionID = "sess-prompt-expiry"
+		wsSend(t, conn, terminal.TypeOpen, sessionID, "prompt-3", map[string]int{"cols": 80, "rows": 24})
+		wsState(t, conn, "prompt-3", "connected")
+		ptys.last().emit("Password:")
+		ptys.last().emit("\r\ncommand complete\r\n")
+		wsSend(t, conn, terminal.TypeData, "", "prompt-3", map[string]string{"data": base64.StdEncoding.EncodeToString([]byte("echo later-audit\r"))})
+		waitTerminalAudit(t, s, sessionID, func(m map[string]any) bool { return m["command"] == "echo later-audit" })
+		if countTerminalAudit(t, s, sessionID) != 1 {
+			t.Fatal("新输出行出现后，旧提示不能继续隐藏输入")
+		}
+	})
+}
+
+func TestSecretPromptThroughput(t *testing.T) {
+	output := bytes.Repeat([]byte{'x'}, 1<<20)
+	prompts := newSecretPrompts()
+	start := time.Now()
+	prompts.feed("throughput", output)
+	elapsed := time.Since(start)
+	t.Logf("1MiB ordinary terminal output processed in %s", elapsed)
+	if elapsed >= 100*time.Millisecond {
+		t.Fatal("ordinary terminal output processing exceeded 100ms")
+	}
+	if prompts.take("throughput") {
+		t.Fatal("ordinary output must not trigger secret input suppression")
+	}
+}
+
+func TestSecretPromptRetainsLongLineTail(t *testing.T) {
+	prompts := newSecretPrompts()
+	chunk := append([]byte(strings.Repeat("中", 96)), []byte(" Password:")...)
+	prompts.feed("long-line", chunk)
+	if !prompts.take("long-line") {
+		t.Fatal("提示位于长行尾部时仍应识别")
+	}
+}
+
 func TestTerminalInputLineFeed(t *testing.T) {
 	var line inputLine
 	lines, aborted := line.feed([]byte("abc\x7f\r"))
@@ -298,14 +436,26 @@ func TestTerminalInputLineFeed(t *testing.T) {
 	if aborted || len(lines) != 0 || len(lines2) != 1 || string(lines2[0]) != "echo hello" {
 		t.Fatalf("跨包累积异常：%q %q", lines, lines2)
 	}
-	for _, tail := range []string{"Password: ", "passphrase:", "密码：", "[sudo] password for bob: "} {
+	for _, tail := range []string{
+		"Password: ", "passphrase:", "Enter passphrase for key '/home/u/.ssh/id_rsa'",
+		"PIN: ", "OTP: ", "MFA? ", "2FA: ", "one-time password: ", "one time password? ",
+		"verification code: ", "security code：", "access code?", "auth code:", "Enter token",
+		"口令：", "密码：", "验证码：", "动态码：", "安全码：", "短信验证码：", "身份验证码：", "一次性密码：",
+		"[sudo] password for bob: ", "Enter passphrase (empty for no passphrase): ",
+	} {
 		if !promptsForSecret([]byte(tail)) {
-			t.Fatalf("未识别口令提示：%q", tail)
+			t.Fatal("未识别预期的口令提示")
 		}
 	}
-	for _, tail := range []string{"$ ", "PS C:\\> ", "password: abc", "Connection closed."} {
+	for _, tail := range []string{
+		"$ ", "PS C:\\> ", "password: abc", "Connection closed.",
+		"error code: ", "status code: ", "exit code: ", "http 200 code:",
+		"--password:", "mysql>", "echo password: x",
+		"https://example.test/path", "version 1.2.3", "Password: 99%\r",
+		"man option --password:", strings.Repeat("x", 161) + " Password:",
+	} {
 		if promptsForSecret([]byte(tail)) {
-			t.Fatalf("误判为口令提示：%q", tail)
+			t.Fatal("普通输出被误判为口令提示")
 		}
 	}
 }

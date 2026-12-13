@@ -10,6 +10,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"termdeck/internal/privacy"
 )
 
 func TestWriterRoundTripAndPermissions(t *testing.T) {
@@ -35,7 +38,7 @@ func TestWriterRoundTripAndPermissions(t *testing.T) {
 	}
 	got, err := os.ReadFile(w.Path())
 	if err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("round trip = %v, %v", got, err)
+		t.Fatalf("round trip mismatch (bytes=%d, err=%v)", len(got), err)
 	}
 	if rel, err := filepath.Rel(dir, w.Path()); err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		t.Fatalf("Path escaped dir: %q, %v", rel, err)
@@ -111,9 +114,254 @@ func TestRedactionAcrossChunks(t *testing.T) {
 			}
 			got, err := os.ReadFile(w.Path())
 			if err != nil || string(got) != tc.want {
-				t.Fatalf("redacted bytes = %q, %v; want %q", got, err, tc.want)
+				t.Fatalf("redacted output mismatch (bytes=%d, err=%v)", len(got), err)
 			}
 		})
+	}
+}
+
+func TestDefaultScannerRedactsCredentialFormats(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"github", "ghp_" + strings.Repeat("A", 36), "***"},
+		{"jwt", "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0." + strings.Repeat("A", 12), "***"},
+		{"vault secret", "VaultToken:" + "example-password-1234`", "VaultToken:***"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, err := New(t.TempDir(), "session")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, err := w.Write([]byte(tc.input)); err != nil || n != len(tc.input) {
+				t.Fatalf("Write = %d, %v", n, err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(w.Path())
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("default output mismatch (bytes=%d, err=%v)", len(got), err)
+			}
+		})
+	}
+}
+
+func TestDefaultScannerSettlesLongCredentialChunks(t *testing.T) {
+	for _, tc := range []struct{ name, token string }{
+		{"github", "ghp_" + strings.Repeat("A", 36)},
+		{"jwt", "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0." + strings.Repeat("A", 12)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, err := NewWithScanner(t.TempDir(), "session", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix, suffix := strings.Repeat("ordinary prefix ", 90), strings.Repeat(" ordinary suffix", 90)
+			chunks := [][]byte{[]byte(prefix + tc.token[:2])}
+			for _, b := range []byte(tc.token[2:]) {
+				chunks = append(chunks, []byte{b})
+			}
+			chunks = append(chunks, []byte(suffix))
+			for _, chunk := range chunks {
+				if n, err := w.Write(chunk); err != nil || n != len(chunk) {
+					t.Fatalf("Write = %d, %v", n, err)
+				}
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(w.Path())
+			if err != nil || string(got) != prefix+"***"+suffix {
+				t.Fatalf("long chunk output mismatch (bytes=%d, err=%v)", len(got), err)
+			}
+		})
+	}
+}
+
+func TestWriterPreservesStickyFileErrors(t *testing.T) {
+	w, err := New(t.TempDir(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	input := []byte(strings.Repeat("ordinary bytes ", 100))
+	if n, err := w.Write(input); n != 0 || !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("failed file Write = %d, %v", n, err)
+	}
+	if n, err := w.Write([]byte("later")); n != 0 || !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("sticky error Write = %d, %v", n, err)
+	}
+	if err := w.Close(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("Close error = %v", err)
+	}
+}
+
+func TestSecretAcrossLongChunksAndUTF8Split(t *testing.T) {
+	secret := "слово-秘密"
+	input := strings.Repeat("ordinary-safe-prefix ", 80) + secret + strings.Repeat(" ordinary-safe-suffix", 80)
+	encoded := []byte(input)
+	secretAt := strings.Index(input, secret)
+	// Include a split inside both the multibyte rune and the secret itself.
+	chunks := [][]byte{encoded[:secretAt+1], encoded[secretAt+1 : secretAt+5], encoded[secretAt+5:]}
+	w, err := NewWithSecrets(t.TempDir(), "session", []string{secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, chunk := range chunks {
+		if n, err := w.Write(chunk); err != nil || n != len(chunk) {
+			t.Fatalf("Write = %d, %v", n, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(w.Path())
+	want := strings.Repeat("ordinary-safe-prefix ", 80) + "***" + strings.Repeat(" ordinary-safe-suffix", 80)
+	if err != nil || string(got) != want {
+		t.Fatalf("streamed output mismatch (bytes=%d, err=%v)", len(got), err)
+	}
+}
+
+func TestMaskPanicPermanentlyFailsClosed(t *testing.T) {
+	w, err := NewWithSecrets(t.TempDir(), "session", []string{"part-one-part-two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.Write([]byte("part-one-")); err != nil || n != len("part-one-") {
+		t.Fatalf("buffer Write = %d, %v", n, err)
+	}
+	out := w.maskOutput(func() []byte { panic("synthetic masking failure") })
+	if string(out) != "***" || !w.failClosed || w.stream != nil {
+		t.Fatal("mask panic did not discard stream state")
+	}
+	if err := w.writeOutput(out); err != nil {
+		t.Fatal(err)
+	}
+	for _, chunk := range []string{"part-two", "more ordinary text"} {
+		if n, err := w.Write([]byte(chunk)); err != nil || n != len(chunk) {
+			t.Fatalf("post-panic Write = %d, %v", n, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(w.Path())
+	if err != nil || string(got) != "*********" {
+		t.Fatalf("post-panic output mismatch (bytes=%d, err=%v)", len(got), err)
+	}
+}
+
+func TestSecretsSanitizedAndCombinedWithGlobalRules(t *testing.T) {
+	previous := privacy.Rules()
+	t.Cleanup(func() {
+		if err := privacy.SetCustomRules(previous); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := privacy.SetCustomRules([]privacy.Rule{{Type: "word", Pattern: "custom-value", Enabled: true, Action: privacy.Mask}}); err != nil {
+		t.Fatal(err)
+	}
+	secrets := []string{"", " \t\n", "x", "密", "exact-value", "exact-value", "秘密"}
+	if sanitized := sanitizeSecrets(secrets); len(sanitized) != 2 {
+		t.Fatalf("sanitized secret count = %d", len(sanitized))
+	}
+	w, err := NewWithSecrets(t.TempDir(), "session", secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := "x 密 custom-value exact-value 秘密"
+	if n, err := w.Write([]byte(input)); err != nil || n != len(input) {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(w.Path())
+	if err != nil || string(got) != "x 密 *** *** ***" {
+		t.Fatalf("combined output mismatch (bytes=%d, err=%v)", len(got), err)
+	}
+}
+
+func TestPEMAndBinaryControlsAreRedactedAndPreserved(t *testing.T) {
+	pem := "-----BEGIN " + "PRIVATE KEY-----\n" + "not-a-real-key\n" + "-----END " + "PRIVATE KEY-----"
+	input := append([]byte("before\x00"+pem), append([]byte{0xff}, []byte("after")...)...)
+	w, err := New(t.TempDir(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range input {
+		if n, err := w.Write([]byte{b}); err != nil || n != 1 {
+			t.Fatalf("Write = %d, %v", n, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(w.Path())
+	if err != nil || !bytes.HasPrefix(got, []byte("before\x00<private key blocked>")) || !bytes.HasSuffix(got, []byte{0xff, 'a', 'f', 't', 'e', 'r'}) || bytes.Contains(got, []byte("not-a-real-key")) {
+		t.Fatalf("PEM output mismatch (bytes=%d, err=%v)", len(got), err)
+	}
+}
+
+func TestNewWithSecretsDoesNotUseCustomRuleLimit(t *testing.T) {
+	secrets := make([]string, 40)
+	for i := range secrets {
+		secrets[i] = "secret-value-" + strings.Repeat("x", i+1)
+	}
+	w, err := NewWithSecrets(t.TempDir(), "session", secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, secret := range secrets {
+		if n, err := w.Write([]byte(secret)); err != nil || n != len(secret) {
+			t.Fatalf("Write secret %d = %d, %v", i, n, err)
+		}
+		if n, err := w.Write([]byte("\n")); err != nil || n != 1 {
+			t.Fatalf("Write separator = %d, %v", n, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(w.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "secret-value-") || strings.Count(string(got), "***") != len(secrets) {
+		t.Fatalf("secrets not all masked (bytes=%d)", len(got))
+	}
+}
+
+func TestCreateLogFileRetriesCollision(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWithScanner(dir, "session", privacy.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	root, err := sessionRoot(dir, "session", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	now := time.Date(2026, 12, 13, 12, 34, 56, 123456789, time.Local)
+	base := now.Format("20060102-150405.000000000") + ".log"
+	if err := root.WriteFile(base, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, name, err := createLogFile(root, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if name == base || !namePattern.MatchString(name) {
+		t.Fatalf("collision name = %q", name)
+	}
+	if got, err := root.ReadFile(base); err != nil || string(got) != "existing" {
+		t.Fatalf("existing collision file changed: %q, %v", got, err)
 	}
 }
 
@@ -159,17 +407,25 @@ func TestReadSizeLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := bytes.Repeat([]byte("x"), limit)
+	data := bytes.Repeat([]byte("x "), limit/2)
 	if n, err := w.Write(data); err != nil || n != len(data) {
 		t.Fatalf("boundary Write = %d, %v", n, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
 	}
 	name := filepath.Base(w.Path())
 	if got, err := Read(dir, "session", name); err != nil || !bytes.Equal(got, data) {
 		t.Fatalf("exact limit Read: bytes=%d, err=%v", len(got), err)
 	}
-	if n, err := w.Write([]byte("x")); err != nil || n != 1 {
-		t.Fatalf("append above read cap = %d, %v", n, err)
+	w, err = New(dir, "session")
+	if err != nil {
+		t.Fatal(err)
 	}
+	if n, err := w.Write(append(data, 'x')); err != nil || n != len(data)+1 {
+		t.Fatalf("above read cap Write = %d, %v", n, err)
+	}
+	name = filepath.Base(w.Path())
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}

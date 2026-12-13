@@ -10,6 +10,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { bindTerminalPreferences } from '../lib/terminalPrefs'
+import { usePreferences } from '../lib/preferences'
 import { useWorkspace } from '../sessions/store'
 import { terminalSocket } from '../lib/terminalSocket'
 import type { TerminalPayload } from '../lib/ws'
@@ -20,7 +21,7 @@ import { useSftpStore } from '../sftp/sftpStore'
 import ViewTabs from './ViewTabs'
 import { PaneActionIcons } from './PaneToolbar'
 import ServerInfoPanel from './ServerInfoPanel'
-import { IconClose, IconCopy, IconPaneTrash } from '../icons'
+import { IconClose, IconCopy, IconPaneClear } from '../icons'
 import SftpView from '../sftp/SftpView'
 
 interface Props {
@@ -80,6 +81,7 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
   const toggleTransferPanel = useSftpStore((state) => state.toggleTransferPanel)
   const transfers = useSftpStore((state) => state.transfers)
   const [serverInfoOpen, setServerInfoOpen] = useState(false)
+  const rightClickPaste = usePreferences((state) => state.preferences.rightClickPaste)
   // 侧栏状态目前仅存在于 AppShell 内；此处按契约保留可访问的本地视觉反馈。
   const [isHierarchyActive, setIsHierarchyActive] = useState(false)
   const resolvedTabId = useWorkspace((state) => tabId
@@ -242,6 +244,13 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
     } catch (error) { tdToast.error(<span data-testid="terminal-notice">{t('剪贴板操作失败：{error}', { error: error instanceof Error ? error.message : t('请检查浏览器剪贴板权限') })}</span>, { id: 'terminal-notice' }) }
   }
 
+  // SSH 客户端习惯：终端区域右键直接粘贴。偏好关闭时交还浏览器默认菜单。
+  const onTerminalContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!rightClickPaste) return
+    event.preventDefault()
+    void clipboard('paste')
+  }
+
   return (
     <div className="terminal-pane-inner">
       <ViewTabs
@@ -254,7 +263,7 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
             onHierarchy={() => setIsHierarchyActive((value) => !value)}
             onDownload={() => setViewMode(viewTabId, 'sftp')}
             onSearch={() => setIsSearchOpen((value) => !value)}
-            onDelete={() => closeTab(resolvedTabId)}
+      onCloseTab={() => closeTab(resolvedTabId)}
             onSplit={toggleSplit}
             transferDone={transfers.filter((t) => t.status === 'done').length}
             transferTotal={transfers.length}
@@ -270,8 +279,8 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
                     <path d="M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3" /><rect x="9" y="3" width="6" height="4" rx="1" /><path d="M8 12h8M8 16h6" />
                   </svg>
                 </button>
-                <button type="button" className="pane-action-button" data-testid="terminal-clear" title={t("清屏")} aria-label={t("清屏")} onClick={() => { termRef.current?.clear(); termRef.current?.focus() }}>
-                  <IconPaneTrash size={18} />
+                <button type="button" className="pane-action-button" data-testid="terminal-clear" title={t("清屏（仅本地显示）")} aria-label={t("清屏（仅本地显示）")} onClick={() => { termRef.current?.clear(); termRef.current?.focus() }}>
+                  <IconPaneClear size={18} />
                 </button>
               </span>
             }
@@ -310,7 +319,7 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
         </div>
       )}
       <div className="terminal-view-wrap">
-        <div className="terminal-view-content" data-testid="ssh-view" hidden={activeView !== 'ssh'}>
+        <div className="terminal-view-content" data-testid="ssh-view" hidden={activeView !== 'ssh'} onContextMenu={onTerminalContextMenu}>
           <div className="terminal-host" data-testid="terminal-host" ref={hostRef} />
         </div>
         <div className="terminal-view-content" data-testid="sftp-view" hidden={activeView !== 'sftp'}>

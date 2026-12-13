@@ -10,8 +10,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"termdeck/internal/auth"
+	"termdeck/internal/privacy"
 	"termdeck/internal/session"
 	sshhub "termdeck/internal/ssh"
 	"termdeck/internal/store"
@@ -38,19 +40,42 @@ func (s *Server) advancedFactory(next terminal.Factory) terminal.Factory {
 				if e != nil {
 					return nil, e
 				}
+				seen := make(map[string]struct{})
+				addSecret := func(value string, trim bool) {
+					if trim {
+						value = strings.TrimSpace(value)
+					}
+					if strings.TrimSpace(value) == "" {
+						return
+					}
+					if utf8.RuneCountInString(value) < 2 {
+						return
+					}
+					if _, exists := seen[value]; exists {
+						return
+					}
+					seen[value] = struct{}{}
+					secrets = append(secrets, value)
+				}
 				for _, p := range []*string{cred.Password, cred.PrivateKey, cred.Passphrase, cred.ProxyPassword, cred.JumpPassword, cred.JumpPrivateKey} {
 					if p != nil && *p != "" {
-						secrets = append(secrets, *p)
-						for _, line := range strings.Split(*p, "\n") {
-							line = strings.TrimSpace(line)
-							if line != "" {
-								secrets = append(secrets, line)
+						addSecret(*p, false)
+						if strings.Contains(*p, "\n") {
+							for _, line := range strings.Split(*p, "\n") {
+								addSecret(line, true)
 							}
 						}
 					}
 				}
 			}
-			log, e = transcript.NewWithSecrets(s.logDir(), id, secrets)
+			scanner, scanErr := privacy.New(privacy.Options{PII: true, PersonNames: true, Custom: privacy.Rules(), Secrets: secrets})
+			if scanErr != nil {
+				if s.log != nil {
+					s.log.Warn("会话日志隐私扫描器初始化失败，使用默认规则")
+				}
+				scanner = privacy.Default()
+			}
+			log, e = transcript.NewWithScanner(s.logDir(), id, scanner)
 			if e != nil {
 				return nil, &sshhub.Error{Code: "transcript_failed", Message: "无法创建会话日志"}
 			}

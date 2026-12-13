@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"termdeck/internal/auth"
+	"termdeck/internal/configwarning"
 	"termdeck/internal/store"
 	"termdeck/internal/vault"
 )
@@ -76,6 +77,21 @@ func admin(ctx context.Context) error {
 func audit(ctx context.Context, tx store.Execer, action, id string) error {
 	p, _ := auth.FromContext(ctx)
 	return store.WriteAudit(ctx, tx, store.Audit{Actor: p.ID, Role: p.Role, Action: action, Target: id})
+}
+func auditConfig(ctx context.Context, tx store.Execer, action, id string, warnings []configwarning.SecretWarning) error {
+	p, _ := auth.FromContext(ctx)
+	return store.WriteAudit(ctx, tx, store.Audit{Actor: p.ID, Role: p.Role, Action: action, Target: id, Detail: configwarning.Detail(warnings)})
+}
+
+// ConfigWarnings summarizes sensitive values in fields persisted on a session.
+func ConfigWarnings(s Session) []configwarning.SecretWarning {
+	fields := map[string]string{"name": s.Name, "remark": s.Remark}
+	for _, key := range []string{"loginScript", "presetScript"} {
+		if text, ok := s.Options[key].(string); ok {
+			fields[key] = text
+		}
+	}
+	return configwarning.Summarize(fields)
 }
 func (r *SQLiteRepo) List(ctx context.Context) ([]Session, error) {
 	return r.ListFiltered(ctx, Filter{})
@@ -183,7 +199,8 @@ func (r *SQLiteRepo) create(ctx context.Context, in Input, id string) (Session, 
 	if err != nil {
 		return Session{}, err
 	}
-	if err = audit(ctx, tx, "session.create", s.ID); err != nil {
+	warnings := ConfigWarnings(s)
+	if err = auditConfig(ctx, tx, "session.create", s.ID, warnings); err != nil {
 		return Session{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -243,7 +260,8 @@ func (r *SQLiteRepo) update(ctx context.Context, id string, in Input, patch *Pat
 	if err = updateRow(ctx, tx, s); err != nil {
 		return Session{}, err
 	}
-	if err = audit(ctx, tx, "session.update", id); err != nil {
+	warnings := ConfigWarnings(s)
+	if err = auditConfig(ctx, tx, "session.update", id, warnings); err != nil {
 		return Session{}, err
 	}
 	if err = tx.Commit(); err != nil {

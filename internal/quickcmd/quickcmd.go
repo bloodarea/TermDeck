@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"termdeck/internal/auth"
+	"termdeck/internal/configwarning"
 	"termdeck/internal/store"
 )
 
@@ -21,11 +22,12 @@ var ErrInvalid = errors.New("invalid command or preference")
 var ErrNotFound = errors.New("command not found")
 
 type Command struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Command   string `json:"command"`
-	Group     string `json:"group"`
-	SortOrder int    `json:"sortOrder"`
+	ID        string                        `json:"id"`
+	Name      string                        `json:"name"`
+	Command   string                        `json:"command"`
+	Group     string                        `json:"group"`
+	SortOrder int                           `json:"sortOrder"`
+	Warnings  []configwarning.SecretWarning `json:"warnings,omitempty"`
 }
 type Input struct {
 	Name      string `json:"name"`
@@ -52,9 +54,9 @@ func (r *Repository) List(ctx context.Context) ([]Command, error) {
 	}
 	return out, rows.Err()
 }
-func audit(ctx context.Context, tx store.Execer, action, id string) error {
+func audit(ctx context.Context, tx store.Execer, action, id string, detail any) error {
 	p, _ := auth.FromContext(ctx)
-	return store.WriteAudit(ctx, tx, store.Audit{Actor: p.ID, Role: p.Role, Action: action, Target: id})
+	return store.WriteAudit(ctx, tx, store.Audit{Actor: p.ID, Role: p.Role, Action: action, Target: id, Detail: detail})
 }
 func requireAdmin(ctx context.Context) error {
 	p, ok := auth.FromContext(ctx)
@@ -97,13 +99,14 @@ func (r *Repository) Save(ctx context.Context, id string, in Input) (Command, er
 	if err != nil {
 		return Command{}, err
 	}
-	if err = audit(ctx, tx, action, id); err != nil {
+	warnings := configwarning.Summarize(map[string]string{"command": in.Command})
+	if err = audit(ctx, tx, action, id, configwarning.Detail(warnings)); err != nil {
 		return Command{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return Command{}, err
 	}
-	return Command{id, in.Name, in.Command, in.Group, in.SortOrder}, nil
+	return Command{ID: id, Name: in.Name, Command: in.Command, Group: in.Group, SortOrder: in.SortOrder, Warnings: warnings}, nil
 }
 func (r *Repository) Delete(ctx context.Context, id string) error {
 	if err := requireAdmin(ctx); err != nil {
@@ -125,7 +128,7 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 	if n == 0 {
 		return ErrNotFound
 	}
-	if err = audit(ctx, tx, "quick_command.delete", id); err != nil {
+	if err = audit(ctx, tx, "quick_command.delete", id, nil); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -211,7 +214,7 @@ func (r *Repository) MergePreferences(ctx context.Context, patch map[string]any)
 			return nil, err
 		}
 	}
-	if err = audit(ctx, tx, "preferences.update", p.ID); err != nil {
+	if err = audit(ctx, tx, "preferences.update", p.ID, nil); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

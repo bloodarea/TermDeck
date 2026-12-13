@@ -1,10 +1,9 @@
-// Package transcript stores private session logs with optional streaming secret redaction.
+// Package transcript stores private session logs with streaming privacy redaction.
 // 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 // Rooted filesystem operations contain symlinks; buffered secret prefixes flush on Close.
 package transcript
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,9 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"strings"
 	"sync"
 	"time"
+
+	"termdeck/internal/privacy"
 )
 
 var (
@@ -26,48 +27,103 @@ var (
 )
 
 // Writer appends log bytes and serializes writes with idempotent closure.
-// With secrets, Write may retain a trailing prefix until the next Write or Close.
+// Write may retain a trailing prefix until the next Write or Close.
 type Writer struct {
-	mu       sync.Mutex
-	file     *os.File
-	path     string
-	secrets  [][]byte
-	pending  []byte
-	writeErr error
-	closeErr error
-	closed   bool
+	mu         sync.Mutex
+	file       *os.File
+	path       string
+	scanner    *privacy.Scanner
+	stream     *privacy.Stream
+	failClosed bool
+	writeErr   error
+	closeErr   error
+	closed     bool
 }
 
-// New opens a private timestamped log in dir/sessionID without redaction.
+// New opens a private timestamped log in dir/sessionID using the default privacy scanner.
 func New(dir, sessionID string) (*Writer, error) {
-	return NewWithSecrets(dir, sessionID, nil)
+	return NewWithScanner(dir, sessionID, privacy.Default())
 }
 
-// NewWithSecrets redacts nonempty secrets, including matches split across writes.
+// NewWithSecrets combines the current global rules with literal caller secrets.
 func NewWithSecrets(dir, sessionID string, secrets []string) (*Writer, error) {
+	sanitized := sanitizeSecrets(secrets)
+	scanner, err := privacy.New(privacy.Options{
+		PII:         true,
+		PersonNames: true,
+		Custom:      privacy.Rules(),
+		Secrets:     sanitized,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("configure transcript privacy scanner: %w", err)
+	}
+	return NewWithScanner(dir, sessionID, scanner)
+}
+
+func sanitizeSecrets(secrets []string) []string {
+	if len(secrets) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(secrets))
+	filtered := make([]string, 0, len(secrets))
+	for _, secret := range secrets {
+		if len([]rune(secret)) < 2 || strings.TrimSpace(secret) == "" {
+			continue
+		}
+		if _, ok := seen[secret]; ok {
+			continue
+		}
+		seen[secret] = struct{}{}
+		filtered = append(filtered, secret)
+	}
+	return filtered
+}
+
+// NewWithScanner opens a private timestamped log with a streaming scanner.
+// A nil scanner selects the default privacy scanner.
+func NewWithScanner(dir, sessionID string, scanner *privacy.Scanner) (*Writer, error) {
+	if scanner == nil {
+		scanner = privacy.Default()
+	}
 	root, err := sessionRoot(dir, sessionID, true)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	name := time.Now().Format("20060102-150405") + ".log"
-	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+	file, name, err := createLogFile(root, time.Now())
 	if err != nil {
-		return nil, fmt.Errorf("open transcript: %w", err)
+		return nil, err
 	}
 	if err := file.Chmod(0600); err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("set transcript permissions: %w", err)
 	}
-	w := &Writer{file: file, path: filepath.Join(dir, sessionID, name)}
-	for _, secret := range secrets {
-		if secret != "" {
-			w.secrets = append(w.secrets, []byte(secret))
+	return &Writer{
+		file:    file,
+		path:    filepath.Join(dir, sessionID, name),
+		scanner: scanner,
+		stream:  scanner.NewStream(),
+	}, nil
+}
+
+func createLogFile(root *os.Root, now time.Time) (*os.File, string, error) {
+	base := now.Format("20060102-150405.000000000")
+	for suffix := 0; suffix < 10000; suffix++ {
+		name := base
+		if suffix != 0 {
+			name += fmt.Sprintf("-%d", suffix)
 		}
+		name += ".log"
+		file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err == nil {
+			return file, name, nil
+		}
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		return nil, "", fmt.Errorf("open transcript: %w", err)
 	}
-	// Prefer longest matches when secrets overlap at the same position.
-	sort.SliceStable(w.secrets, func(i, j int) bool { return len(w.secrets[i]) > len(w.secrets[j]) })
-	return w, nil
+	return nil, "", fmt.Errorf("open transcript: %w", fs.ErrExist)
 }
 
 func sessionRoot(dir, sessionID string, create bool) (*os.Root, error) {
@@ -95,7 +151,7 @@ func sessionRoot(dir, sessionID string, create bool) (*os.Root, error) {
 	return root.OpenRoot(sessionID)
 }
 
-// Write appends raw bytes, or their redacted representation when secrets exist.
+// Write appends bytes only after the privacy stream settles their redaction boundaries.
 // The returned count is the number of input bytes accepted, including buffered bytes.
 func (w *Writer) Write(p []byte) (int, error) {
 	w.mu.Lock()
@@ -106,58 +162,45 @@ func (w *Writer) Write(p []byte) (int, error) {
 	if w.writeErr != nil {
 		return 0, w.writeErr
 	}
-	if len(w.secrets) == 0 {
-		n, err := w.file.Write(p)
-		if err == nil && n != len(p) {
-			err = io.ErrShortWrite
-		}
-		w.writeErr = err
-		return n, err
+	if len(p) == 0 {
+		return 0, nil
 	}
-	w.pending = append(w.pending, p...)
-	if err := w.flush(false); err != nil {
+	out := w.maskOutput(func() []byte { return w.stream.Write(p) })
+	if err := w.writeOutput(out); err != nil {
 		w.writeErr = err
 		return 0, err
 	}
 	return len(p), nil
 }
 
-func (w *Writer) flush(final bool) error {
-	var out bytes.Buffer
-	consumed := 0
-	for consumed < len(w.pending) {
-		rest := w.pending[consumed:]
-		match, partial := 0, false
-		for _, secret := range w.secrets {
-			if len(rest) < len(secret) && bytes.HasPrefix(secret, rest) && !final {
-				partial = true
-				break
-			}
-			if bytes.HasPrefix(rest, secret) {
-				match = len(secret)
-				break
-			}
-		}
-		if partial {
-			break
-		}
-		if match != 0 {
-			out.WriteString("***")
-			consumed += match
-		} else {
-			out.WriteByte(rest[0])
-			consumed++
-		}
+func (w *Writer) writeOutput(out []byte) error {
+	if len(out) == 0 {
+		return nil
 	}
-	if out.Len() != 0 {
-		if n, err := w.file.Write(out.Bytes()); err != nil {
-			return err
-		} else if n != out.Len() {
-			return io.ErrShortWrite
-		}
+	n, err := w.file.Write(out)
+	if err != nil {
+		return err
 	}
-	w.pending = append(w.pending[:0], w.pending[consumed:]...)
+	if n != len(out) {
+		return io.ErrShortWrite
+	}
 	return nil
+}
+
+// maskOutput never returns partially masked output when a scanner panics.
+// The caller holds mu; all future bytes remain blocked after a failure.
+func (w *Writer) maskOutput(operation func() []byte) (out []byte) {
+	if w.failClosed {
+		return []byte("***")
+	}
+	defer func() {
+		if recover() != nil {
+			w.failClosed = true
+			w.stream = nil // discard the possibly tainted suffix permanently
+			out = []byte("***")
+		}
+	}()
+	return operation()
 }
 
 // Close flushes any unmatched trailing bytes and closes the log once.
@@ -168,12 +211,13 @@ func (w *Writer) Close() error {
 		return w.closeErr
 	}
 	w.closed = true
-	if w.writeErr == nil && len(w.secrets) != 0 {
-		w.writeErr = w.flush(true)
+	if w.writeErr == nil && !w.failClosed {
+		out := w.maskOutput(func() []byte { return w.stream.Flush() })
+		w.writeErr = w.writeOutput(out)
 	}
 	w.closeErr = errors.Join(w.writeErr, w.file.Close())
-	w.pending = nil
-	w.secrets = nil
+	w.stream = nil
+	w.scanner = nil
 	return w.closeErr
 }
 

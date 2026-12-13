@@ -14,7 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.1.1-alpha.3'
+$version = '0.2.0-alpha.1'
 $name = "TermDeck-$version-Windows-x64"
 $stage = Join-Path $root "dist\$name"
 $zip = Join-Path $root "dist\$name.zip"

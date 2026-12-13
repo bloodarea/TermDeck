@@ -218,11 +218,11 @@ func TestMaskCommand(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := MaskCommand(tc.in)
 			if got != tc.want {
-				t.Fatalf("MaskCommand(%q) = %q, want %q", tc.in, got, tc.want)
+				t.Fatal("masked command structure differs from the exact expected result")
 			}
 			for _, secret := range tc.forbidden {
 				if strings.Contains(got, secret) {
-					t.Fatalf("MaskCommand(%q) leaked %q: %q", tc.in, secret, got)
+					t.Fatal("masked command retained a forbidden test value")
 				}
 			}
 		})
@@ -244,6 +244,126 @@ func TestMaskCommandTruncation(t *testing.T) {
 	// 截断必须发生在打码之后：超长尾巴上的凭据也不能整段保留。
 	got, _ = MaskCommandLine(strings.Repeat("x ", 2100) + "--password=LeakedValue")
 	if strings.Contains(got, "LeakedValue") {
-		t.Fatalf("截断前未完成打码：%q", got)
+		t.Fatal("截断前未完成打码")
+	}
+	got, truncated = MaskCommandLine("--token=" + strings.Repeat("FakeValue01", 600))
+	if truncated || got != "--token=***" {
+		t.Fatal("masking must precede the length check")
+	}
+}
+
+func TestMaskCommandStructuralRegressions(t *testing.T) {
+	cases := []struct {
+		name, in, want string
+	}{
+		{"curl short user", "curl -u user:fakePass01 https://example.test", "curl -u user:*** https://example.test"},
+		{"curl user secret placeholder", "curl -u user:password https://example.test", "curl -u user:*** https://example.test"},
+		{"curl long user", "curl --user user:fakePass02 https://example.test", "curl --user user:*** https://example.test"},
+		{"curl user equals", "curl --user=user:fakePass03 https://example.test", "curl --user=user:*** https://example.test"},
+		{"curl quoted user", `curl -u "user:fake Pass04" https://example.test`, `curl -u "user:***" https://example.test`},
+		{"curl user without colon", "curl -u fakePass05 https://example.test", "curl -u *** https://example.test"},
+		{"curl long user without colon", "curl --user fakePass06 https://example.test", "curl --user *** https://example.test"},
+		{"header equals api key", "curl -H X-Api-Key=fakeKey02 tail -f /var/log/syslog", "curl -H X-Api-Key=*** tail -f /var/log/syslog"},
+		{"header equals authorization", "curl -H Authorization=Bearer x https://example.test", "curl -H Authorization=Bearer *** https://example.test"},
+		{"header equals quoted authorization", `curl -H "Authorization=Bearer fakeBearer01" https://example.test`, `curl -H "Authorization=Bearer ***" https://example.test`},
+		{"curl short cookie", "curl -b sid=fakeCookie01 https://example.test", "curl -b sid=*** https://example.test"},
+		{"curl long cookie", "curl --cookie sid=fakeCookie02 https://example.test", "curl --cookie sid=*** https://example.test"},
+		{"curl quoted cookies", `curl --cookie 'sid=fakeCookie03; theme=fakeCookie04' https://example.test`, `curl --cookie 'sid=***; theme=***' https://example.test`},
+		{"unmatched earlier quote preserves tail", "echo don't; curl -H X-Api-Key: fakeKey03 tail -f /var/log/syslog", "echo don't; curl -H X-Api-Key: *** tail -f /var/log/syslog"},
+		{"unmatched value quote preserves tail", `curl -H X-Api-Key: "fakeKey04 tail -f /var/log/syslog`, "curl -H X-Api-Key: *** tail -f /var/log/syslog"},
+		{"unmatched quote authorization preserves tail", "echo don't; curl -H Authorization: Bearer fakeBearer02 tail -f /var/log/syslog", "echo don't; curl -H Authorization: Bearer *** tail -f /var/log/syslog"},
+		{"stray apostrophe before later quotes", "echo don't; curl -H X-Api-Key: fakeKey05 tail -f '/var/log/syslog'", "echo don't; curl -H X-Api-Key: *** tail -f '/var/log/syslog'"},
+		{"unclosed authorization value quote", `curl -H Authorization: "Bearer fakeBearer04 tail -f /var/log/syslog`, "curl -H Authorization: Bearer *** tail -f /var/log/syslog"},
+		// With no END marker no boundary distinguishes key material from later
+		// arguments. Mask through EOF rather than risk leaking a partial key.
+		{"unclosed private key fail closed", "ssh-keygen -y -f k -----BEGIN RSA PRIVATE KEY----- fakeBody01 tail -f /var/log/syslog", "ssh-keygen -y -f k <private key blocked>"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertMaskedCommand(t, tc.in, tc.want)
+		})
+	}
+}
+
+func TestMaskCommandCredentialFormats(t *testing.T) {
+	// Repeated Fake chunks are intentionally synthetic, never live credentials.
+	fake := func(prefix string, n int) string {
+		return prefix + strings.Repeat("Fake01", (n+5)/6)[:n]
+	}
+	github := fake("ghp_", 36)
+	jwt := strings.Join([]string{"eyJFake00", "eyJFake01", "fakeSig01"}, ".")
+	cases := []struct {
+		name, in, want string
+	}{
+		{"github", "echo " + github + " done", "echo *** done"},
+		{"openai", "echo " + fake("sk-", 24) + " done", "echo *** done"},
+		{"google", "echo " + fake("AIza", 35) + " done", "echo *** done"},
+		{"slack", "echo " + fake("xoxb-", 24) + " done", "echo *** done"},
+		{"stripe", "echo " + fake("sk_test_", 24) + " done", "echo *** done"},
+		{"aws AKIA", "echo AKIA" + strings.Repeat("FAKE", 4) + " done", "echo *** done"},
+		{"aliyun", "echo " + fake("LTAI", 16) + " done", "echo *** done"},
+		{"tencent", "echo " + fake("AKID", 32) + " done", "echo *** done"},
+		{"jwt", "echo " + jwt + " done", "echo *** done"},
+		{"bearer", "echo Bearer fakeBearer03 done", "echo Bearer *** done"},
+		{"basic", "echo Basic ZmFrZTp2YWx1ZQ== done", "echo Basic *** done"},
+		{"query secret", "curl 'https://example.test/?sig=fakeSignature01&mode=demo'", "curl 'https://example.test/?sig=***&mode=demo'"},
+		{"assignment credential", "echo credential=fakeCredential01 done", "echo credential=*** done"},
+		{"token as URL username", "git clone https://" + github + "@github.com/example/repo.git", "git clone https://***@github.com/example/repo.git"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertMaskedCommand(t, tc.in, tc.want)
+		})
+	}
+}
+
+func TestMaskCommandBenignInputs(t *testing.T) {
+	cases := []struct{ name, in string }{
+		{"ssh port", "ssh -p 2222 user@host"},
+		{"ssh attached port", "ssh -p2222 user@host"},
+		{"password file", "--password-file=/tmp/p"},
+		{"mysql prompt", "mysql -p -h db"},
+		{"monkey assignment", "MONKEY=banana"},
+		{"version", "echo v1.27.3"},
+		{"loopback endpoint", "curl http://127.0.0.1:49467"},
+		{"git sha40", "git show " + strings.Repeat("ab12", 10)},
+		{"git sha64", "git show " + strings.Repeat("ab12", 16)},
+		{"business id32", "tool --id " + strings.Repeat("Biz0", 8)},
+		{"base64 image", "render data:image/png;base64," + strings.Repeat("YWJj", 20)},
+		{"ordinary path and flags", "tool --input /tmp/example.txt --format plain --count 32"},
+		{"non curl user option", "id -u fakeUser01"},
+		{"cookie file path", "curl -b /tmp/cookies.txt https://example.test"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertMaskedCommand(t, tc.in, tc.in)
+		})
+	}
+}
+
+func TestMaskCommandLineIdempotent(t *testing.T) {
+	for i, in := range []string{
+		`curl -u user:fakePass01 --cookie 'sid=fakeCookie01' -H 'Authorization: Bearer fakeBearer01' https://example.test/?sig=fakeSignature01`,
+		"echo don't; curl -H X-Api-Key: fakeKey03 tail -f /var/log/syslog",
+		"echo -----BEGIN RSA PRIVATE KEY----- fakeBody01",
+		"echo " + strings.Repeat("中", 2000),
+	} {
+		first, _ := MaskCommandLine(in)
+		second, truncated := MaskCommandLine(first)
+		if second != first || truncated {
+			t.Fatalf("second masking changed an already masked command (case %d)", i)
+		}
+	}
+}
+
+func assertMaskedCommand(t *testing.T, in, want string) {
+	t.Helper()
+	got, truncated := MaskCommandLine(in)
+	if got != want || truncated {
+		t.Fatal("masked command differs from the exact expected structure")
+	}
+	second, truncatedAgain := MaskCommandLine(got)
+	if second != got || truncatedAgain {
+		t.Fatal("masking is not idempotent")
 	}
 }

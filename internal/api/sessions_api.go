@@ -40,7 +40,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 				apiError(w, err)
 				return
 			}
-			writeJSON(w, 201, map[string]any{"session": created})
+			writeJSON(w, 201, map[string]any{"session": created, "warnings": session.ConfigWarnings(created)})
 		default:
 			method(w, r, "GET, POST")
 		}
@@ -158,7 +158,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			apiError(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"session": got})
+		writeJSON(w, 200, map[string]any{"session": got, "warnings": session.ConfigWarnings(got)})
 	case "PATCH":
 		var in session.Patch
 		if !decode(w, r, &in) {
@@ -169,7 +169,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			apiError(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"session": got})
+		writeJSON(w, 200, map[string]any{"session": got, "warnings": session.ConfigWarnings(got)})
 	case "DELETE":
 		if err := s.sessions.Delete(r.Context(), id); err != nil {
 			apiError(w, err)

@@ -96,6 +96,10 @@ internal/vault      文件主密钥 vault.key：口令派生 KEK 包裹主密钥
 - **鉴权在处理器里，不靠前端隐藏**。每个会话相关的地方都先 `s.sessions.Get(ctx, id)`（带 Principal 校验），失败返回 403/404；`agentAllowed` 也在后端判断。
 - **错误对外只有公共码**。`ssh.PublicError`、`sftp.ErrorCode`、`apiError` 把内部错误压成固定 code + 中文 message，不把原生路径、远端报错、文件内容带出去。
 
+### 2.1 脱敏链路
+
+隐私扫描由 `internal/privacy` 提供统一规则与流式扫描器，各调用入口按数据用途执行：命令审计先用命令结构规则提取敏感区，再叠加格式扫描；审计库写入时对敏感字段名及普通字符串值扫描，同时保留请求 ID、端口、时间与统计值；会话日志对所有协议统一使用隐私引擎，并加入 Vault 中的精确凭据值，跨写入分块仍由流式扫描器处理；日志下载在读取旧文件时再扫描一次，不原地修改磁盘文件；`internal/configwarning` 扫描保存配置，只生成字段、类别与数量告警，不改写可执行内容。自定义规则由管理员 API 管理并发布为全局规则快照。
+
 ---
 
 ## 3. 关键数据流
@@ -303,7 +307,7 @@ SftpPane 选文件
 | 1 | `internal/api/server.go` | 在 `Server.protected` 的 `switch` 里加路径；子路径前缀型接口（如 `/api/quick-commands/`）加在 `default` 分支的前缀判断里 |
 | 2 | 新建 `internal/api/<area>_api.go` | 处理器放独立文件，文件头写职责与雷点；沿用 `decode()`、`writeJSON()`、`writeErr()`、`apiError()` |
 | 3 | 需要新领域逻辑时 | 在对应领域包加方法，不要写在 `api` 包里 |
-| 4 | 需要新表/字段时 | `internal/store/store.go` 的 `migrate()` 里追加迁移，并按现有方式提升 `PRAGMA user_version`（当前为 2，`> 2` 会直接拒绝打开） |
+| 4 | 需要新表/字段时 | `internal/store/store.go` 的 `migrate()` 里追加迁移，并按现有方式提升 `PRAGMA user_version`（当前为 4，`> 4` 会直接拒绝打开） |
 | 5 | 写测试 | `internal/api/<area>_api_test.go`，用 `httptest` 直接打 `Server.Handler()` |
 | 6 | 前端调用 | `web/src/lib/api.ts` 的 `api` 对象里加方法，类型定义同文件；页面/面板消费 |
 
@@ -340,20 +344,22 @@ SftpPane 选文件
 
 | 包 | 职责（与代码一致） |
 | --- | --- |
-| `internal/api` | HTTP/WS 边界：路径分流、鉴权挂载、请求体限长、严格 JSON 解码、错误码映射、静态产物回退；各 REST 处理器（会话、文件、传输、快捷命令、指标、端口转发、日志、备份、分组、保险库、审计） |
+| `internal/api` | HTTP/WS 边界：路径分流、鉴权挂载、请求体限长、严格 JSON 解码、错误码映射、静态产物回退；各 REST 处理器（会话、文件、传输、快捷命令、隐私规则、指标、端口转发、日志、备份、分组、保险库、审计） |
 | `internal/auth` | 用户与登录态：口令散列校验、令牌（只存 SHA-256 摘要）、12 小时 TTL、`RequireAuth` 中间件、Principal 注入、会话作用域与管理员校验、过期清理 |
 | `internal/config` | 默认配置 + 环境变量叠加、`HostPort`/`IsLoopback` 判定 |
+| `internal/configwarning` | 扫描保存的会话字段与快捷命令，生成只含字段、类别和数量的敏感内容告警；不保存或回显原文 |
 | `internal/localterm` | Windows ConPTY 本地终端（shell 走可执行文件白名单）；非 Windows 明确拒绝而非降级 |
 | `internal/monitor` | 指标采集：远端经 SSH 执行命令取值（Windows 目标走 PowerShell `-EncodedCommand`），本机 Windows 另有采样助手；未知指标为 `null`，按会话 + 配置版本缓存 |
+| `internal/privacy` | 凭据格式与 PII 扫描、中文上下文识别、自定义规则及 mask/warn/allow/block 策略；支持流式跨块脱敏和全局规则快照 |
 | `internal/quickcmd` | 全局命令模板与按用户隔离的偏好；写入与审计同事务，审计不含命令正文 |
 | `internal/serial` | 串口设备打开与线路参数校验（`go.bug.st/serial`）；端口缺失返回可读错误，绝不伪造打开成功 |
 | `internal/session` | 会话数据模型与字段校验（含协议白名单）、`SQLiteRepo` 持久化、凭证引用与加解密边界、分组/导入导出/备份、高级选项（代理/跳板/登录脚本/日志开关） |
 | `internal/sftp` | 远端 POSIX 文件操作（`pkg/sftp`）+ 受限于本地根的文件系统（`os.Root`）；路径归一化、越界与符号链接拒绝、错误码映射、文本读写 1 MiB 上限 |
 | `internal/ssh` | SSH 传输层：拨号与代理/跳板链、主机密钥校验与人工确认、连接池与引用计数、端口转发、SOCKS5、X11、一次性 exec |
-| `internal/store` | SQLite 打开与迁移（`user_version` 1→2，`>2` 拒绝）、审计写入与自动脱敏、登录态表操作与启动作废、`known_hosts` 持久化、口令散列读写 |
+| `internal/store` | SQLite 打开与迁移（当前 `user_version` 为 4，`>4` 拒绝）、审计写入与自动脱敏、隐私规则持久化、登录态表操作与启动作废、`known_hosts` 持久化、口令散列读写 |
 | `internal/telnet` | Telnet IAC 协商的增量解析与 TCP 终端适配；协商字节不进终端输出，写操作串行化 |
 | `internal/terminal` | 终端消息协议（信封、9 种消息类型、1 MiB 上限）、通道生命周期管理、输入队列与背压、按协议分派的工厂、登录脚本执行 |
-| `internal/transcript` | 会话日志文件写入（受限于根目录、拒绝符号链接），可选流式密钥脱敏，按会话列出/读取 |
+| `internal/transcript` | 会话日志文件写入（受限于根目录、拒绝符号链接），使用统一隐私规则、Vault 精确值与流式扫描脱敏，按会话列出/读取 |
 | `internal/transfer` | 有并发上限、可取消的传输任务管理器：私有暂存文件、进度事件、取消语义、失败清理 |
 | `internal/transport` | 把「可关闭的读写流」适配成终端通道生命周期（`Close` 必须解除 `Wait` 阻塞） |
 | `internal/vault` | 主密钥文件 `vault.key`：argon2id 派生 KEK + AES-GCM 包裹；`convenience`/`standard`/`strict` 三种保护模式与恢复码；v1→v2 原子迁移并保留 `vault.key.v1.bak` |

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"termdeck/internal/auth"
+	"termdeck/internal/privacy"
 	sshhub "termdeck/internal/ssh"
 	"termdeck/internal/store"
 	"termdeck/internal/transcript"
@@ -126,11 +127,32 @@ func (s *Server) handleAdvancedRoute(w http.ResponseWriter, r *http.Request) boo
 		writeErr(w, 404, "not_found", "日志不存在、路径无效或超过 5MB")
 		return true
 	}
+	masked, e := maskTranscriptDownload(data)
+	if e != nil {
+		writeErr(w, 500, "internal", "无法安全读取会话日志")
+		return true
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=\""+parts[2]+"\"")
 	w.WriteHeader(200)
-	_, _ = w.Write(data)
+	_, _ = w.Write(masked)
 	return true
+}
+
+// maskTranscriptDownload fails closed if scanner lookup or masking panics.
+func maskTranscriptDownload(data []byte) (masked []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			masked = nil
+			err = errors.New("transcript masking failed")
+		}
+	}()
+	scanner := privacy.Default()
+	if scanner == nil {
+		return nil, errors.New("transcript scanner unavailable")
+	}
+	text, _ := scanner.Mask(string(data))
+	return []byte(text), nil
 }
 
 // Keep legacy local action names; new modes are explicitly distinguishable.

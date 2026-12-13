@@ -41,17 +41,15 @@ func TestAdvancedAPIScopeAndValidation(t *testing.T) {
 	request(t, ts, agent, "GET", "/api/sessions/"+saved.ID+"/logs", nil, 403)
 	request(t, ts, admin, "GET", "/api/sessions/"+saved.ID+"/logs/not-a-log", nil, 404)
 	request(t, ts, admin, "GET", "/api/sessions/"+saved.ID+"/logs/%2e%2e%2fescape.log", nil, 403)
-	large, err := transcript.New(s.logDir(), saved.ID)
-	if err != nil {
+	largeName := "large-legacy.log"
+	largePath := filepath.Join(s.logDir(), saved.ID, largeName)
+	if err := os.MkdirAll(filepath.Dir(largePath), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = large.Write([]byte(strings.Repeat("x", 5*(1<<20)+1))); err != nil {
-		t.Fatal(err)
+	if err := os.WriteFile(largePath, []byte(strings.Repeat("x", 5*(1<<20)+1)), 0600); err != nil {
+		t.Fatal("failed to create large legacy transcript")
 	}
-	if err = large.Close(); err != nil {
-		t.Fatal(err)
-	}
-	request(t, ts, admin, "GET", "/api/sessions/"+saved.ID+"/logs/"+filepath.Base(large.Path()), nil, 413)
+	request(t, ts, admin, "GET", "/api/sessions/"+saved.ID+"/logs/"+largeName, nil, 413)
 	request(t, ts, agent, "POST", "/api/portforwards", map[string]any{"sessionId": saved.ID, "type": "local", "listenHost": "127.0.0.1", "targetHost": "127.0.0.1", "targetPort": 23}, 403)
 	for _, typ := range []string{"", "unsupported"} {
 		request(t, ts, admin, "POST", "/api/portforwards", map[string]any{"sessionId": saved.ID, "type": typ, "listenHost": "127.0.0.1", "targetHost": "127.0.0.1", "targetPort": 23}, 422)
@@ -69,6 +67,130 @@ func TestAdvancedAPIScopeAndValidation(t *testing.T) {
 		request(t, ts, admin, "POST", "/api/sessions", map[string]any{"name": "invalid", "host": "h", "port": 22, "user": "u", "authType": "password", "options": opts}, 422)
 	}
 }
+
+func TestTranscriptDownloadMasksLegacyLogAndPreservesMetadata(t *testing.T) {
+	s, ts, repo, _, admin, agent := apiFixture(t)
+	saved, err := repo.Create(context.Background(), session.Session{Name: "legacy transcript", Host: "127.0.0.1", Port: 22, User: "u", AuthType: session.AuthPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := "ghp_" + strings.Repeat("A", 36)
+	name := "legacy-test.log"
+	legacyPath := filepath.Join(s.logDir(), saved.ID, name)
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyPath, []byte("legacy output: "+token+"\n"), 0600); err != nil {
+		t.Fatal("failed to create legacy transcript")
+	}
+	stored, err := os.ReadFile(legacyPath)
+	if err != nil || !strings.Contains(string(stored), token) {
+		t.Fatal("legacy transcript fixture was not retained unchanged")
+	}
+	deniedReq, err := http.NewRequest("GET", ts.URL+"/api/sessions/"+saved.ID+"/logs/"+name, nil)
+	if err != nil {
+		t.Fatal("failed to prepare denied transcript request")
+	}
+	deniedReq.AddCookie(agent)
+	deniedResp, err := http.DefaultClient.Do(deniedReq)
+	if err != nil {
+		t.Fatal("denied transcript request failed")
+	}
+	_ = deniedResp.Body.Close()
+	if deniedResp.StatusCode != http.StatusForbidden {
+		t.Fatal("agent transcript access was not denied")
+	}
+	req, err := http.NewRequest("GET", ts.URL+"/api/sessions/"+saved.ID+"/logs/"+name, nil)
+	if err != nil {
+		t.Fatal("failed to prepare transcript request")
+	}
+	req.AddCookie(admin)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal("transcript download request failed")
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatal("transcript download failed")
+	}
+	if got, want := resp.Header.Get("Content-Disposition"), `attachment; filename="`+name+`"`; got != want {
+		t.Fatal("transcript download disposition changed")
+	}
+	if strings.Contains(string(body), token) || !strings.Contains(string(body), "***") {
+		t.Fatal("legacy transcript response was not safely masked")
+	}
+	stored, err = os.ReadFile(legacyPath)
+	if err != nil || !strings.Contains(string(stored), token) {
+		t.Fatal("download modified the legacy transcript on disk")
+	}
+}
+
+func TestAdvancedFactoryWritesMaskedTranscriptForNonSSHProtocol(t *testing.T) {
+	s, _, repo, _, _, _ := apiFixture(t)
+	saved, err := repo.Create(context.Background(), session.Session{Protocol: "telnet", Name: "telnet transcript", Host: "127.0.0.1", Port: 23, Options: map[string]any{"logTranscript": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := "ghp_" + strings.Repeat("B", 36)
+	channel := &batchTestChannel{done: make(chan struct{}), writes: make(chan string, 1)}
+	factory := s.advancedFactory(func(_ context.Context, _ string, _, _ int, out io.Writer) (terminal.Channel, error) {
+		if _, err := io.WriteString(out, "telnet output: "+token+"\n"); err != nil {
+			return nil, err
+		}
+		return channel, nil
+	})
+	wrapped, err := factory(context.Background(), saved.ID, 80, 24, io.Discard)
+	if err != nil {
+		t.Fatal("non-SSH transcript factory failed")
+	}
+	if err = wrapped.Close(); err != nil {
+		t.Fatal("non-SSH transcript close failed")
+	}
+	entries, err := transcript.ListEntries(s.logDir(), saved.ID)
+	if err != nil || len(entries) != 1 {
+		t.Fatal("non-SSH transcript was not created")
+	}
+	data, err := transcript.Read(s.logDir(), saved.ID, entries[0].Name)
+	if err != nil || strings.Contains(string(data), token) || !strings.Contains(string(data), "***") {
+		t.Fatal("non-SSH transcript was not masked")
+	}
+}
+
+func TestAdvancedFactoryPreservesExactWhitespaceInVaultSecret(t *testing.T) {
+	s, _, repo, _, _, _ := apiFixture(t)
+	secret := "  hunter2  "
+	saved, err := repo.CreateWithCredential(context.Background(), session.Input{
+		Session:    session.Session{Name: "whitespace secret", Host: "127.0.0.1", Port: 22, User: "u", AuthType: session.AuthPassword, Options: map[string]any{"logTranscript": true}},
+		Credential: &session.Credential{Password: &secret},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel := &batchTestChannel{done: make(chan struct{}), writes: make(chan string, 1)}
+	factory := s.advancedFactory(func(_ context.Context, _ string, _, _ int, out io.Writer) (terminal.Channel, error) {
+		if _, err := io.WriteString(out, "saved=["+secret+"] normal=hunter2\n"); err != nil {
+			return nil, err
+		}
+		return channel, nil
+	})
+	wrapped, err := factory(context.Background(), saved.ID, 80, 24, io.Discard)
+	if err != nil {
+		t.Fatal("SSH transcript factory failed")
+	}
+	if err := wrapped.Close(); err != nil {
+		t.Fatal("SSH transcript close failed")
+	}
+	entries, err := transcript.ListEntries(s.logDir(), saved.ID)
+	if err != nil || len(entries) != 1 {
+		t.Fatal("SSH transcript was not created")
+	}
+	data, err := transcript.Read(s.logDir(), saved.ID, entries[0].Name)
+	if err != nil || string(data) != "saved=[***] normal=hunter2\n" {
+		t.Fatal("whitespace-bearing secret was not matched exactly")
+	}
+}
+
 func TestAdvancedLiveScriptAndLogs(t *testing.T) {
 	dir := os.Getenv("TERMDECK_R5_TARGET")
 	if dir == "" {

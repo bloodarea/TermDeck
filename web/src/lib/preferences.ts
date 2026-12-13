@@ -22,7 +22,8 @@ export interface Preferences {
 }
 export const defaultPreferences: Readonly<Preferences> = Object.freeze({
   theme: 'dark', colorScheme: 'dark', terminalFontFamily: 'Consolas', terminalFontSize: 14,
-  lineHeight: 1, scrollback: 3000, copyOnSelect: true, rightClickPaste: false,
+  // 终端右键直接粘贴（SSH 客户端习惯）；关闭后右键交还给浏览器默认菜单。
+  lineHeight: 1, scrollback: 3000, copyOnSelect: true, rightClickPaste: true,
   terminalType: 'xterm-256color', language: 'zh-CN', logRetentionDays: 30,
   defaultEncoding: 'utf-8', enhancedDownload: false, closePrompt: false,
 })
