@@ -218,11 +218,33 @@ export default function TitleBar(_props: TitleBarProps) {
     api.auth.me().then(({ tokenGate: gate }) => { if (active) setTokenGate(Boolean(gate)) }).catch(() => { /* 未登录时忽略 */ })
     return () => { active = false }
   }, [])
+  // 标签循环：首页或无活动标签时从头/尾开始；只有一个标签时保持不变。
+  const cycleTab = (offset: number) => {
+    const state = useWorkspace.getState()
+    if (!state.tabs.length) return
+    const index = state.tabs.findIndex((tab) => tab.id === state.activeTabId)
+    const next = index < 0
+      ? state.tabs[offset > 0 ? 0 : state.tabs.length - 1]
+      : state.tabs[(index + offset + state.tabs.length) % state.tabs.length]
+    state.activateTab(next.id)
+  }
   useEffect(() => {
     const openBatch = () => { setCommandsOpen(false); setSettingsOpen(false); setAdvancedPanel(null); setBatchOpen(true) }
     window.addEventListener('termdeck:batch-commands', openBatch)
     const unbind = bindShortcuts(document, {
       commands: () => { setOpenMenu(null); setSettingsOpen(false); setBatchOpen(false); setAdvancedPanel(null); setCommandsOpen(true) },
+      settings: () => { setOpenMenu(null); setCommandsOpen(false); setBatchOpen(false); setAdvancedPanel(null); setSettingsOpen(true) },
+      newSession: () => {
+        setOpenMenu(null)
+        window.dispatchEvent(new CustomEvent('termdeck:create-session', { detail: { action: 'new-ssh', x: Math.round(window.innerWidth / 2), y: 96 } }))
+      },
+      toggleSidebar: () => { window.dispatchEvent(new CustomEvent('termdeck:toggle-sidebar')) },
+      closeTab: () => {
+        const state = useWorkspace.getState()
+        if (state.activeTabId) state.closeTab(state.activeTabId)
+      },
+      nextTab: () => cycleTab(1),
+      prevTab: () => cycleTab(-1),
       sftp: () => {
         const state = useWorkspace.getState(), tabId = state.activeTabId
         if (!tabId) { notify(t('请先打开 SSH 会话')); return }

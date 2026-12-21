@@ -16,6 +16,7 @@ import { terminalSocket } from '../lib/terminalSocket'
 import type { TerminalPayload } from '../lib/ws'
 import { clearTerminalInput, reconnectSeparatorLine, showConnectionFailure } from './terminalFeedback'
 import { bindTerminalStateAttrs } from './terminalStateAttrs'
+import { matchTerminalKey } from './terminalKeys'
 import StatusBar from './StatusBar'
 import { useSftpStore } from '../sftp/sftpStore'
 import ViewTabs from './ViewTabs'
@@ -57,11 +58,14 @@ interface CachedTerminal {
   syncState: () => void
 }
 const terminals = new Map<string, CachedTerminal>()
+// 长生命周期的 xterm 回调在创建时绑定；重挂载后必须从这张表取「当前实例」的动作，
+// 否则会调用已卸载实例上已置空的 termRef，表现为复制/粘贴无反应。
+const paneActions = new Map<string, { focus: () => void; clipboard: (mode: 'copy' | 'paste') => void }>()
 useWorkspace.subscribe((state, previous) => {
   for (const tab of previous.tabs) {
     if (state.tabs.some((current) => current.id === tab.id)) continue
     const cached = terminals.get(tab.id)
-    if (cached) { cached.unsubscribe(); cached.term.dispose(); terminals.delete(tab.id) }
+    if (cached) { cached.unsubscribe(); cached.term.dispose(); terminals.delete(tab.id); paneActions.delete(tab.id) }
   }
 })
 
@@ -91,6 +95,40 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   identityRef.current = { tabId: resolvedTabId, sessionId }
+  const searchOpenRef = useRef(isSearchOpen)
+  searchOpenRef.current = isSearchOpen
+
+  // 自动聚焦只在「安全时机」发生：面板可见、当前标签、没有搜框/对话框/其它输入框占着焦点。
+  // 浏览器里按键只发给拥有焦点的元素；不补这一步，从侧栏点开会话后 Ctrl+C 会被浏览器当复制吞掉。
+  const focusTerminal = () => {
+    const term = termRef.current, host = hostRef.current
+    if (!term || !host || host.clientWidth === 0) return
+    if (searchOpenRef.current) return
+    if (resolvedTabId !== useWorkspace.getState().activeTabId) return
+    const active = document.activeElement as HTMLElement | null
+    if (active && (active.closest('[role="dialog"]') || active.closest('[data-testid="settings-panel"]'))) return
+    if (active && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement || active.isContentEditable)) return
+    term.focus()
+  }
+
+  const clipboard = async (mode: 'copy' | 'paste') => {
+    const term = termRef.current
+    if (!term) return
+    try {
+      if (!navigator.clipboard) throw new Error(t('当前页面不支持剪贴板，请使用 HTTPS 或 localhost'))
+      if (mode === 'copy') {
+        if (!term.hasSelection()) { tdToast.warning(<span data-testid="terminal-notice">{t("请先选中要复制的终端文本")}</span>, { id: 'terminal-notice' }); return }
+        await navigator.clipboard.writeText(term.getSelection())
+      } else {
+        const text = await navigator.clipboard.readText()
+        // xterm paste honors bracketed-paste mode and feeds onData.
+        if (useWorkspace.getState().connectionStates[resolvedTabId] !== 'connected') throw new Error(t('终端未连接，未发送粘贴内容'))
+        term.paste(text)
+      }
+      tdToast.success(<span data-testid="terminal-notice">{mode === 'copy' ? t("已复制选中文本") : t("已粘贴到终端")}</span>, { id: 'terminal-notice' })
+      term.focus()
+    } catch (error) { tdToast.error(<span data-testid="terminal-notice">{t('剪贴板操作失败：{error}', { error: error instanceof Error ? error.message : t('请检查浏览器剪贴板权限') })}</span>, { id: 'terminal-notice' }) }
+  }
 
   useEffect(() => {
     const host = hostRef.current
@@ -112,6 +150,18 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
       element.style.width = '100%'; element.style.height = '100%'
       host.appendChild(element)
       term.open(element)
+      term.attachCustomKeyEventHandler((event) => {
+        const action = matchTerminalKey(event)
+        if (!action) return true
+        event.preventDefault()
+        paneActions.get(channelId)?.clipboard(action)
+        return false
+      })
+      const textarea = term.textarea
+      const markFocused = () => { element.dataset.termFocused = 'true' }
+      const clearFocused = () => { delete element.dataset.termFocused }
+      textarea?.addEventListener('focus', markFocused)
+      textarea?.addEventListener('blur', clearFocused)
       // 连接代次：首个连接为 1；断开或失败后重新连上 +1，并补一行本地分隔线，
       // 让「上一次连接留下的提示」与本次输出在屏幕上可区分。
       const connection = { generation: 1, connected: false, established: false, failed: false }
@@ -148,6 +198,7 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
           connection.connected = connected
           term.options.disableStdin = !connected
           clearTerminalInput(term)
+          if (connected) requestAnimationFrame(() => { if (element.isConnected) paneActions.get(channelId)?.focus() })
         }
         if (event.message.type === 'terminal.exit') {
           connection.connected = false
@@ -162,7 +213,12 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
       })
       cached = {
         term, fit, element,
-        unsubscribe: () => { input.dispose(); stateAttrs.dispose(); unsubscribe() },
+        unsubscribe: () => {
+          input.dispose(); stateAttrs.dispose(); unsubscribe()
+          textarea?.removeEventListener('focus', markFocused)
+          textarea?.removeEventListener('blur', clearFocused)
+          delete element.dataset.termFocused
+        },
         syncState: stateAttrs.sync,
       }
       terminals.set(channelId, cached)
@@ -182,6 +238,10 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
     const unbindPreferences = bindTerminalPreferences(term, fitVisible)
     fitVisible()
     useWorkspace.getState().openChannel(channelId, term.cols, term.rows, owner)
+    const paneEntry = { focus: focusTerminal, clipboard: (mode: 'copy' | 'paste') => void clipboard(mode) }
+    paneActions.set(channelId, paneEntry)
+    // 标签切换与首次打开：等一帧让布局稳定后再抢焦点，避免焦点留在侧栏按钮上。
+    const focusFrame = requestAnimationFrame(() => { if (host.isConnected) focusTerminal() })
     let resizeTimer: ReturnType<typeof setTimeout> | undefined
     const observer = new ResizeObserver(() => {
       clearTimeout(resizeTimer)
@@ -192,6 +252,8 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
     return () => {
       observer.disconnect()
       unbindPreferences()
+      if (paneActions.get(channelId) === paneEntry) paneActions.delete(channelId)
+      cancelAnimationFrame(focusFrame)
       clearTimeout(resizeTimer)
       cached.element.remove()
       termRef.current = null
@@ -202,6 +264,13 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
       }
     }
   }, [title, sessionId])
+
+  // 从 SFTP 切回 SSH 时，焦点通常停在视图标签按钮上，需要重新交给终端。
+  useEffect(() => {
+    if (activeView !== 'ssh') return
+    const timer = setTimeout(() => { if (hostRef.current?.isConnected) focusTerminal() }, 0)
+    return () => clearTimeout(timer)
+  }, [activeView])
 
   // bindTerminalPreferences owns theme + preference subscriptions while mounted;
   // custom palettes win and the default palette still follows light/dark switches.
@@ -225,25 +294,6 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
     }
     tdToast.info(<span data-testid="terminal-notice">{t("未找到匹配内容")}</span>, { id: 'terminal-notice' })
   }
-  const clipboard = async (mode: 'copy' | 'paste') => {
-    const term = termRef.current
-    if (!term) return
-    try {
-      if (!navigator.clipboard) throw new Error(t('当前页面不支持剪贴板，请使用 HTTPS 或 localhost'))
-      if (mode === 'copy') {
-        if (!term.hasSelection()) { tdToast.warning(<span data-testid="terminal-notice">{t("请先选中要复制的终端文本")}</span>, { id: 'terminal-notice' }); return }
-        await navigator.clipboard.writeText(term.getSelection())
-      } else {
-        const text = await navigator.clipboard.readText()
-        // xterm paste honors bracketed-paste mode and feeds onData.
-        if (useWorkspace.getState().connectionStates[resolvedTabId] !== 'connected') throw new Error(t('终端未连接，未发送粘贴内容'))
-        term.paste(text)
-      }
-      tdToast.success(<span data-testid="terminal-notice">{mode === 'copy' ? t("已复制选中文本") : t("已粘贴到终端")}</span>, { id: 'terminal-notice' })
-      term.focus()
-    } catch (error) { tdToast.error(<span data-testid="terminal-notice">{t('剪贴板操作失败：{error}', { error: error instanceof Error ? error.message : t('请检查浏览器剪贴板权限') })}</span>, { id: 'terminal-notice' }) }
-  }
-
   // SSH 客户端习惯：终端区域右键直接粘贴。偏好关闭时交还浏览器默认菜单。
   const onTerminalContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!rightClickPaste) return

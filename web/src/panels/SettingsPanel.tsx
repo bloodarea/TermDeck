@@ -10,7 +10,7 @@ import { palettes } from '../lib/terminalPrefs'
 import { useTheme } from '../lib/theme'
 import '../styles/settings-panel.css'
 import BackupSettings from './BackupSettings'
-import { shortcutDescriptions } from '../lib/shortcuts'
+import { shortcutSpecs } from '../lib/shortcuts'
 import { useT } from '../lib/i18n'
 import { tdToast } from '../lib/toast'
 import { api, errorMessage } from '../lib/api'
@@ -545,9 +545,9 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
                   </div>}
                   </div>}
                   {category === 'backup' && <BackupSettings />}
-                  {category === 'shortcuts' && <section className="settings-card settings-shortcuts-panel">
-                    <h4 className="settings-card-title">{t("快捷键（只读）")}</h4>
-                    <section data-testid="settings-shortcuts" aria-label={t("快捷键说明")}>{shortcutDescriptions.map(description => <p key={description} className="settings-card-hint">{t(description)}</p>)}</section>
+      {category === 'shortcuts' && <section className="settings-card settings-shortcuts-panel">
+        <h4 className="settings-card-title">{t("快捷键（只读）")}</h4>
+        <section data-testid="settings-shortcuts" aria-label={t("快捷键说明")}>{shortcutSpecs.map(spec => <p key={spec.keys} className="settings-card-hint">{`${spec.keys}：${t(spec.description)}`}</p>)}</section>
                   </section>}
                 </div>}
               </div>

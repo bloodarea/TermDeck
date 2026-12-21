@@ -9,7 +9,6 @@ import type { JSX } from 'react'
 import type { SessionSummary } from '../lib/api'
 import SessionModal from '../sessions/SessionModal'
 import Logo from '../components/Logo'
-import { useWorkspace } from '../sessions/store'
 import { tdToast } from '../lib/toast'
 import '../styles/home.css'
 
@@ -19,7 +18,6 @@ export interface HomeQuickEntryProps {
 
 export default function HomeQuickEntry(_props: HomeQuickEntryProps): JSX.Element {
   const [modalOpen, setModalOpen] = useState(false)
-  const openTab = useWorkspace((s) => s.openTab)
 
   return (
     <main className="quick-entry" data-testid="home-quick-entry">
@@ -46,17 +44,12 @@ export default function HomeQuickEntry(_props: HomeQuickEntryProps): JSX.Element
           className="home-action ssh"
           type="button"
           data-testid="home-create-local"
-          onClick={() => {
-            // 无弹窗：直接创建本地终端并入标签
-            openTab({
-              id: `local-${Date.now()}`,
-              name: '本地终端',
-              host: 'localhost',
-              port: 0,
-              user: 'local',
-              group: '默认',
-              agentAllowed: true,
-            })
+          onClick={(event) => {
+            // 无弹窗，但仍必须由后端建会话：客户端自造 id 会让终端报「会话或通道不存在」。
+            // 复用标题栏菜单的创建流程，避免两处各自拼 payload 再次漂移。
+            window.dispatchEvent(new CustomEvent('termdeck:create-session', {
+              detail: { action: 'new-local', x: event.clientX, y: event.clientY },
+            }))
           }}
         >
           创建本地终端

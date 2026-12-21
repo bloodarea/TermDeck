@@ -1,12 +1,13 @@
 {
   "name": "termdeck-web",
   "private": true,
-  "version": "0.2.0-alpha.2",
+  "version": "0.2.0-alpha.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test src/lib/shortcuts.test.ts src/terminal/terminalKeys.test.ts"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

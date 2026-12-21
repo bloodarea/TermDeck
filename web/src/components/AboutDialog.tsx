@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
+import { shortcutSpecs } from '../lib/shortcuts'
 import Logo from './Logo'
 import { IconClose } from '../icons'
 import '../styles/dialogs.css'
@@ -163,30 +164,15 @@ export default function AboutDialog(props: DialogProps) {
   )
 }
 
-const shortcuts = [
-  ['通用', 'Ctrl + N', '新建 SSH 会话'],
-  ['通用', 'Ctrl + ,', '打开设置'],
-  ['通用', 'Ctrl + K', '打开快捷命令'],
-  ['通用', 'Esc', '关闭当前浮层'],
-  ['标签', 'Ctrl + Tab', '切换到下一个标签'],
-  ['标签', 'Ctrl + Shift + Tab', '切换到上一个标签'],
-  ['标签', 'Ctrl + W', '关闭当前标签'],
-  ['终端', 'Ctrl + Shift + C', '复制选中内容'],
-  ['终端', 'Ctrl + Shift + V', '粘贴'],
-  ['终端', 'Ctrl + L', '清屏'],
-  ['终端', 'Ctrl + + / Ctrl + -', '放大 / 缩小字号'],
-  ['侧栏', 'Ctrl + B', '折叠 / 展开侧栏'],
-] as const
-
 export function ShortcutsDialog(props: DialogProps) {
   const t = useT()
   return <TitlebarDialog {...props} id="shortcuts-dialog" title={t("快捷键说明")}>
-    <p>{t("常用操作速查。终端内的组合键可能由远端程序或浏览器优先处理。")}</p>
+    <p>{t("常用操作速查。浏览器保留的 Ctrl+Tab / Ctrl+W / Ctrl+N 会被浏览器优先处理，标签与新建改用 Alt+Shift 组合；终端内的普通控制键仍由远端程序处理。")}</p>
     <table className="td-dialog-shortcuts">
       <caption className="td-dialog-sr-only">{t("TermDeck 常用快捷键")}</caption>
       <thead><tr><th scope="col">{t("分类")}</th><th scope="col">{t("快捷键")}</th><th scope="col">{t("说明")}</th></tr></thead>
-      <tbody>{shortcuts.map(([category, keys, description]) => <tr key={keys}>
-        <th scope="row">{t(category)}</th><td><kbd>{keys}</kbd></td><td>{t(description)}</td>
+      <tbody>{shortcutSpecs.map((spec) => <tr key={spec.keys}>
+        <th scope="row">{t(spec.scope === 'global' ? '通用' : '终端')}</th><td><kbd>{spec.keys}</kbd></td><td>{t(spec.description)}</td>
       </tr>)}</tbody>
     </table>
   </TitlebarDialog>

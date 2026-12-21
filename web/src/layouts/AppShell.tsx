@@ -60,6 +60,13 @@ export default function AppShell() {
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT)
   const [dragging, setDragging] = useState(false)
 
+  // Alt+Shift+B 走事件而不是全局 DOM 查询，折叠状态仍由 AppShell 独占。
+  useEffect(() => {
+    const toggle = () => setCollapsed((value) => !value)
+    window.addEventListener('termdeck:toggle-sidebar', toggle)
+    return () => window.removeEventListener('termdeck:toggle-sidebar', toggle)
+  }, [])
+
   useEffect(() => {
     let active = true
     const unauthorized = () => { resetWorkspace(); navigate('/login', { replace: true }) }
