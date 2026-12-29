@@ -1,0 +1,11 @@
+/* SFTP 专属状态栏：沿用 statusbar.css 的外壳、灯条和动画，仅补充路径与队列信息布局。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。 */
+.sftp-status-bar .sftp-status-paths { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 6px; color: var(--text-secondary); }
+.sftp-status-bar .sftp-status-paths > span:not([aria-hidden]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sftp-status-bar .sftp-status-paths > span[aria-hidden] { flex: none; color: var(--text-muted); }
+.sftp-status-bar .sftp-status-badge { flex: none; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); white-space: nowrap; }
+.sftp-status-bar .sftp-status-queue { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.sftp-status-bar .sftp-status-transfer { display: flex; flex: none; align-items: center; gap: 6px; padding: 0 2px; }
+.sftp-status-bar .sftp-status-transfer > span { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--border); background: transparent; }
+.sftp-status-bar .sftp-status-transfer > span.download { border-color: var(--success); background: var(--success); }
+.sftp-status-bar .sftp-status-transfer > span.upload { border-color: var(--primary); background: var(--primary); }

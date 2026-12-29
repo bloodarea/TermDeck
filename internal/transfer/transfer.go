@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,31 +20,37 @@ import (
 )
 
 type Request struct {
-	SessionID  string `json:"sessionId"`
-	Direction  string `json:"direction"`
-	LocalPath  string `json:"localPath"`
-	RemotePath string `json:"remotePath"`
-	Overwrite  bool   `json:"overwrite,omitempty"`
+	SessionID      string `json:"sessionId"`
+	Direction      string `json:"direction"`
+	LocalPath      string `json:"localPath"`
+	RemotePath     string `json:"remotePath"`
+	Overwrite      bool   `json:"overwrite,omitempty"`
+	SessionVersion string `json:"-"`
 }
 type Task struct {
-	ID         string    `json:"transferId"`
-	SessionID  string    `json:"sessionId"`
-	Direction  string    `json:"direction"`
-	LocalPath  string    `json:"localPath"`
-	RemotePath string    `json:"remotePath"`
-	DoneBytes  int64     `json:"doneBytes"`
-	TotalBytes int64     `json:"totalBytes"`
-	State      string    `json:"state"`
-	Error      string    `json:"error,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID             string    `json:"transferId"`
+	ClientUploadID string    `json:"clientUploadId,omitempty"`
+	Resumable      bool      `json:"resumable,omitempty"`
+	SessionID      string    `json:"sessionId"`
+	Direction      string    `json:"direction"`
+	LocalPath      string    `json:"localPath"`
+	RemotePath     string    `json:"remotePath"`
+	DoneBytes      int64     `json:"doneBytes"`
+	TotalBytes     int64     `json:"totalBytes"`
+	State          string    `json:"state"`
+	Error          string    `json:"error,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 type job struct {
 	Task
-	req      Request
-	ctx      context.Context
-	cancel   context.CancelFunc
-	finished chan struct{}
+	req        Request
+	ctx        context.Context
+	cancel     context.CancelFunc
+	finished   chan struct{}
+	checkpoint copyCheckpoint
+	pausing    bool
+	stopping   bool
 }
 type Acquire func(context.Context, string) (sftp.FileSystem, error)
 type Manager struct {
@@ -56,10 +63,26 @@ type Manager struct {
 	next        int
 	closed      bool
 	wg          sync.WaitGroup
+	stopReaper  chan struct{}
+	closeOnce   sync.Once
+	cleanMu     sync.Mutex
+	cleanedDirs map[string]chan struct{}
 }
 
+const (
+	maxPausedJobs     = 256
+	pausedJobLifetime = 24 * time.Hour
+)
+
+var ErrPausedLimit = errors.New("too many paused transfers")
+
 func New(local *sftp.Local, acquire Acquire) *Manager {
-	return &Manager{local: local, acquire: acquire, jobs: map[string]*job{}, slots: map[string]chan struct{}{}, subscribers: map[int]func(Task){}}
+	m := &Manager{local: local, acquire: acquire, jobs: map[string]*job{}, slots: map[string]chan struct{}{}, subscribers: map[int]func(Task){}}
+	m.stopReaper = make(chan struct{})
+	m.cleanedDirs = map[string]chan struct{}{}
+	m.wg.Add(1)
+	go m.reapPaused()
+	return m
 }
 func terminal(state string) bool { return state == "done" || state == "failed" || state == "canceled" }
 func (m *Manager) Subscribe(fn func(Task)) func() {
@@ -106,9 +129,9 @@ func (m *Manager) Start(ctx context.Context, in Request) (Task, error) {
 	id := hex.EncodeToString(b)
 	ctx, cancel := context.WithCancel(ctx)
 	now := time.Now().UTC()
-	j := &job{Task: Task{ID: id, SessionID: in.SessionID, Direction: in.Direction, LocalPath: in.LocalPath, RemotePath: remote, State: "queued", CreatedAt: now, UpdatedAt: now}, req: in, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
+	j := &job{Task: Task{ID: id, SessionID: in.SessionID, Direction: in.Direction, LocalPath: in.LocalPath, RemotePath: remote, State: "queued", Resumable: !in.Overwrite, CreatedAt: now, UpdatedAt: now}, req: in, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
 	m.mu.Lock()
-	if m.closed || len(m.jobs) >= 1000 {
+	if m.closed || !m.reserveJobLocked() {
 		m.mu.Unlock()
 		cancel()
 		return Task{}, sftp.ErrConflict
@@ -125,6 +148,138 @@ func (m *Manager) Start(ctx context.Context, in Request) (Task, error) {
 	go m.run(j, slot)
 	return out, nil
 }
+
+// Keep a bounded history without making the lifetime transfer count a quota.
+// Active jobs and paused checkpoints must never be evicted.
+func (m *Manager) reserveJobLocked() bool {
+	if len(m.jobs) < 1000 {
+		return true
+	}
+	var oldest *job
+	for _, j := range m.jobs {
+		if j.State != "done" && j.State != "failed" && j.State != "canceled" {
+			continue
+		}
+		select {
+		case <-j.finished:
+			if oldest == nil || j.UpdatedAt.Before(oldest.UpdatedAt) {
+				oldest = j
+			}
+		default:
+		}
+	}
+	if oldest == nil {
+		return false
+	}
+	delete(m.jobs, oldest.ID)
+	return true
+}
+
+func (m *Manager) reapPaused() {
+	defer m.wg.Done()
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.stopReaper:
+			return
+		case now := <-ticker.C:
+			m.expirePaused(now)
+		}
+	}
+}
+
+// expirePaused discards the staging of old paused jobs and removes their record.
+// Cleanup is best effort: an offline host must not keep a paused record forever.
+func (m *Manager) expirePaused(now time.Time) {
+	var due []*job
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	for _, j := range m.jobs {
+		if j.State == "paused" && !j.stopping && now.Sub(j.UpdatedAt) >= pausedJobLifetime {
+			j.stopping = true
+			due = append(due, j)
+			m.wg.Add(1)
+		}
+	}
+	m.mu.Unlock()
+	for _, j := range due {
+		go func(j *job) {
+			defer m.wg.Done()
+			_, err := m.cancelPaused(j, nil, "")
+			m.mu.Lock()
+			if err == nil && m.jobs[j.ID] == j {
+				delete(m.jobs, j.ID)
+			} else if err != nil {
+				j.stopping = false
+			}
+			m.mu.Unlock()
+		}(j)
+	}
+}
+
+func (m *Manager) pausedCountLocked() int {
+	count := 0
+	for _, j := range m.jobs {
+		if j.State == "paused" || j.pausing {
+			count++
+		}
+	}
+	return count
+}
+
+func staleStageFile(name string) bool {
+	if !strings.HasPrefix(name, ".termdeck-") || (!strings.HasSuffix(name, ".part") && !strings.HasSuffix(name, ".tmp")) {
+		return false
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(name, ".termdeck-"), path.Ext(name))
+	if len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// CleanStaging removes crash leftovers matching our private staging names before
+// the first upload in a directory. Concurrent callers wait for that scan so a
+// newly created active staging file can never be mistaken for stale garbage.
+func (m *Manager) CleanStaging(ctx context.Context, dir string, fs sftp.FileSystem) {
+	key := path.Clean(dir)
+	m.cleanMu.Lock()
+	if done, ok := m.cleanedDirs[key]; ok {
+		m.cleanMu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		return
+	}
+	done := make(chan struct{})
+	m.cleanedDirs[key] = done
+	m.cleanMu.Unlock()
+	defer close(done)
+	entries, err := fs.List(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir || entry.Symlink || !staleStageFile(entry.Name) {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return
+		}
+		_ = fs.Remove(path.Join(dir, entry.Name), false)
+	}
+}
+
 func (m *Manager) Get(id string) (Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -146,15 +301,27 @@ func (m *Manager) List(sessionID string) []Task {
 	return out
 }
 func (m *Manager) Cancel(id string) (Task, error) {
+	return m.CancelWithSession(nil, id, "")
+}
+
+// CancelWithSession may reconnect a lost upload solely to discard its private stage.
+func (m *Manager) CancelWithSession(ctx context.Context, id, version string) (Task, error) {
 	m.mu.Lock()
 	j := m.jobs[id]
 	if j == nil {
 		m.mu.Unlock()
 		return Task{}, os.ErrNotExist
 	}
-	if terminal(j.State) {
+	if terminal(j.State) || j.stopping || j.pausing || m.closed {
 		m.mu.Unlock()
 		return Task{}, sftp.ErrConflict
+	}
+	j.stopping = true
+	if j.State == "paused" {
+		m.wg.Add(1)
+		m.mu.Unlock()
+		defer m.wg.Done()
+		return m.cancelPaused(j, ctx, version)
 	}
 	j.cancel()
 	m.mu.Unlock()
@@ -162,6 +329,7 @@ func (m *Manager) Cancel(id string) (Task, error) {
 	return m.Get(id)
 }
 func (m *Manager) Close() {
+	m.closeOnce.Do(func() { close(m.stopReaper) })
 	m.mu.Lock()
 	m.closed = true
 	for _, j := range m.jobs {
@@ -171,6 +339,17 @@ func (m *Manager) Close() {
 	}
 	m.mu.Unlock()
 	m.wg.Wait()
+	var paused []*job
+	m.mu.Lock()
+	for _, j := range m.jobs {
+		if j.State == "paused" {
+			paused = append(paused, j)
+		}
+	}
+	m.mu.Unlock()
+	for _, j := range paused {
+		_, _ = m.cancelPaused(j, nil, "")
+	}
 }
 func (m *Manager) run(j *job, slot chan struct{}) {
 	defer m.wg.Done()
@@ -180,11 +359,11 @@ func (m *Manager) run(j *job, slot chan struct{}) {
 	case slot <- struct{}{}:
 		defer func() { <-slot }()
 	case <-j.ctx.Done():
-		m.finish(j, j.ctx.Err())
+		m.finishCopy(j, j.ctx.Err())
 		return
 	}
 	if e := j.ctx.Err(); e != nil {
-		m.finish(j, e)
+		m.finishCopy(j, e)
 		return
 	}
 	m.mu.Lock()
@@ -194,7 +373,7 @@ func (m *Manager) run(j *job, slot chan struct{}) {
 	m.mu.Unlock()
 	m.emit(out)
 	e := m.copy(j)
-	m.finish(j, e)
+	m.finishCopy(j, e)
 }
 func (m *Manager) finish(j *job, e error) {
 	m.mu.Lock()
@@ -218,6 +397,9 @@ func (m *Manager) copy(j *job) error {
 	if e != nil {
 		return e
 	}
+	if j.Direction == "upload" {
+		m.CleanStaging(j.ctx, path.Dir(j.RemotePath), remote)
+	}
 	var srcFS, dstFS sftp.FileSystem = remote, m.local
 	from, to := j.RemotePath, j.LocalPath
 	if j.Direction == "upload" {
@@ -228,9 +410,14 @@ func (m *Manager) copy(j *job) error {
 	if e != nil {
 		return e
 	}
-	if !fi.Mode().IsRegular() {
+	if !fi.Mode().IsRegular() || fi.Size() < 0 {
 		return sftp.ErrConflict
 	}
+	cp := &j.checkpoint
+	if cp.part != "" && (j.TotalBytes != fi.Size() || !cp.modTime.Equal(fi.ModTime())) {
+		return sftp.ErrConflict
+	}
+	cp.modTime = fi.ModTime()
 	m.mu.Lock()
 	j.TotalBytes = fi.Size()
 	m.mu.Unlock()
@@ -248,24 +435,11 @@ func (m *Manager) copy(j *job) error {
 	defer src.Close()
 	stopRead := context.AfterFunc(j.ctx, func() { _ = src.Close() })
 	defer stopRead()
-	var dst io.WriteCloser
-	var part string
-	if j.Direction == "download" {
-		dst, part, e = m.local.Temp(j.ID)
-	} else {
-		part = path.Join(path.Dir(to), ".termdeck-"+j.ID+".part")
-		dst, e = dstFS.Create(part, false)
-	}
+	dst, e := m.openCheckpoint(j, src, dstFS, to)
 	if e != nil {
 		return e
 	}
-	defer func() {
-		if j.Direction == "download" {
-			_ = m.local.Discard(part)
-		} else {
-			_ = dstFS.Remove(part, false)
-		}
-	}()
+	part := cp.part
 	stopWrite := context.AfterFunc(j.ctx, func() { _ = dst.Close() })
 	defer stopWrite()
 	defer dst.Close()
@@ -277,6 +451,9 @@ func (m *Manager) copy(j *job) error {
 		}
 		n, re := src.Read(buf)
 		if n > 0 {
+			if int64(n) > j.TotalBytes-j.DoneBytes {
+				return sftp.ErrConflict
+			}
 			wn, we := dst.Write(buf[:n])
 			if we != nil {
 				return we
@@ -284,6 +461,7 @@ func (m *Manager) copy(j *job) error {
 			if wn != n {
 				return io.ErrShortWrite
 			}
+			cp.record(buf[:n])
 			m.mu.Lock()
 			j.DoneBytes += int64(n)
 			j.UpdatedAt = time.Now().UTC()
@@ -303,6 +481,16 @@ func (m *Manager) copy(j *job) error {
 	}
 	if e = dst.Close(); e != nil {
 		return e
+	}
+	if j.DoneBytes != j.TotalBytes {
+		return io.ErrUnexpectedEOF
+	}
+	fi, e = srcFS.Stat(from)
+	if e != nil {
+		return e
+	}
+	if !fi.Mode().IsRegular() || fi.Size() != j.TotalBytes || !cp.modTime.Equal(fi.ModTime()) {
+		return sftp.ErrConflict
 	}
 	// Cancellation and final publication serialize: a canceled task can never publish afterwards.
 	m.mu.Lock()

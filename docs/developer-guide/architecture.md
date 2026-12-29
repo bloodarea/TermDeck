@@ -1,7 +1,7 @@
 # TermDeck 架构概览
 
 > **文档语言：中文**
-> 适用版本：0.1.0-alpha.3（见 `internal/api/server.go` 的 `Version` 常量）
+> 适用版本：0.3.0-alpha.1（见 `internal/api/server.go` 的 `Version` 常量）
 > 读者：需要读懂或修改本仓库代码的贡献者。本文只描述当前代码里已实现的行为；标注「尚未实现」的地方是代码中确实不存在的部分。
 
 TermDeck 由两个 Go 可执行文件组成：`TermDeck.exe`（启动器，`cmd/launcher`）负责定位引擎与界面、注入路径、等待引擎退出；`core/termdeck-core.exe`（引擎，`cmd/termdeck`）提供 REST/WebSocket 接口并托管 React 单页前端。浏览器打开即用，不依赖 Electron 或本机客户端。
@@ -64,7 +64,7 @@ TermDeck 由两个 Go 可执行文件组成：`TermDeck.exe`（启动器，`cmd/
 | 路径 | 请求体上限 |
 | --- | --- |
 | `/api/sessions/import`、`/api/backup/restore` | 2 MiB |
-| `/api/transfers/upload` | 64 MiB + 64 KiB |
+| `POST /api/transfers/upload?resume=…` | 初始化 JSON 限 32 KiB，单块最多 4 MiB；不带 `resume` 的旧单次 multipart 请求返回 404 |
 | `PUT /api/local/write`、`PUT /api/sessions/{id}/sftp/write` | 6 MiB + 4 KiB（1 MiB 文本 JSON 转义后可能膨胀约 6 倍） |
 | 其他 | 1 MiB |
 
@@ -174,41 +174,31 @@ internal/vault      文件主密钥 vault.key：口令派生 KEK 包裹主密钥
 - **心跳与延迟**：前端每 10 秒发 `terminal.ping`，后端原样回 `terminal.pong`；前端用本地时间差得到 `latencyByTab`，显示在状态栏。
 - **前端保活**：`web/src/terminal/TerminalView.tsx` 用模块级 `Map` 缓存每个标签的 xterm 实例，切页只 detach，标签真正关闭才 `dispose`——对应纪律文件里「页面切换不得丢失活跃终端」。
 
-### 3.3 一次 SFTP 上传（进度、取消、越界拦截）
+### 3.3 SFTP 传输与断点续传
 
-代码里有两条上传路径，共用同一个传输任务管理器 `internal/transfer`：
+界面通过 `web/src/sftp/useTransferQueue.ts` 调度任务。传输协议由数据源决定。
 
 | 路径 | 入口 | 数据来源 |
 | --- | --- | --- |
-| 浏览器直传 | `POST /api/transfers/upload`（multipart） | 浏览器选中的 `File` |
-| 服务端本地根 → 远端 | `POST /api/transfers`（JSON） | `TERMDECK_LOCAL_ROOT` 下的路径 |
+| 浏览器分块上传 | `/api/transfers/upload?resume=…` | 文件选择器或拖入的 `File`，使用 `internal/api/resume_upload.go` 的断点记录 |
+| 双栏上传与下载 | `POST /api/transfers`（JSON） | `TERMDECK_LOCAL_ROOT` 下的文件与远端文件，由 `internal/transfer` 调度 |
 
-浏览器直传的完整时序：
+**参数化操作**　`UploadMenu.tsx` 的独立图标打开参数化上传或下载，标题为「参数化操作」，固定当前会话与远端目录。`POST /api/local/upload-plan` 校验会话后通过 `sftp.Local` 递归生成根内只读清单。前端展示统计和目标预览，用户确认后再调用远端列表和建目录接口，最后将普通文件逐个加入双栏传输队列。参数化上传的本地起点和参数化下载的本地终点都限定在 `TERMDECK_LOCAL_ROOT`，其他位置的本地文件需要先移入该目录。清单不会授予后续写权限。
 
-```
-SftpPane 选文件
-  └─ api.transfers.upload(sessionId, remotePath, file)        web/src/lib/api.ts
-       └─ FormData: sessionId → remotePath → file（顺序固定）
-            └─ POST /api/transfers/upload                     internal/api/upload_api.go
-                 ├─ 字段最多 3 段，sessionId/remotePath ≤4 KiB，且必须在 file 之前
-                 ├─ 会话存在 + 协议为 ssh 校验，写审计 transfer.upload
-                 └─ transfer.Manager.Receive(...)              internal/transfer/upload.go
-                      ├─ sftp.Normalize(remotePath)  ← 越界/非法字符拦截
-                      ├─ 每会话 2 个并发槽，全局任务 ≤1000
-                      ├─ 远端建 .termdeck-<id>.tmp 暂存
-                      ├─ 64 KiB 循环读写，累计 doneBytes，超 64 MiB 即 ErrTooLarge
-                      ├─ validate：multipart 必须正好在文件后结束（多余段=无效）
-                      └─ Commit/Rename 到目标；任何失败 remove 暂存
-```
+**浏览器分块上传**　`uploadQueue.ts` 通过 `init` 创建或恢复断点，按 4 MiB 顺序发送 `chunk`，以引擎确认的 `offset` 更新进度。引擎把文件写入目标目录的 `.termdeck-<随机值>.part`，最后一块成功后再提交。`pause` 保留暂存，`cancel` 尝试清除暂存。`list` 按调用者和 SSH 会话列出断点，会话被编辑后仍可看到并取消。续传只接受配置未变的会话；暂停和取消不再被配置修订拦截，取消只沿用旧连接，不会连接修改后的新主机。刷新页面后需重新选择原文件，网页核对文件指纹和已确认部分的摘要，引擎也重新读取并核对远端暂存内容。断点闲置 24 小时失效；启动时清理本地 `.tmp`，首次向远端目录上传时清理可识别的遗留暂存文件。
 
-- **进度**：`Manager.emit` 每 ≥100 ms 推一次任务快照。WS 侧在连接建立时订阅传输事件（`handleWS` 内的 `transfers.Subscribe`），每条事件都会**重新校验 Cookie 和该会话权限**，通过后以 `transfer.progress`（无 `channelId`）下发；前端 `sftpStore.applyProgress` 合并到任务列表。也可 `GET /api/transfers?sessionId=...` 回查。
+**双栏断点**　`internal/transfer/copy_checkpoint.go` 为非覆盖上传和下载保留进度。主动暂停或已有进度的部分传输中断会使状态变为 `paused`。继续时重新检查会话配置，复用原任务 ID，完整重读并校验本地源、远端源或暂存区的已确认前缀，不再只抽查首尾块。暂停记录最多 256 条，闲置 24 小时后由管理器清理暂存和记录；达到上限时新的暂停请求返回繁忙。双栏和分块上传的断点均保存在引擎内存中。
+
+旧的单次 multipart 上传入口已经移除：`POST /api/transfers/upload` 不带 `?resume` 时返回 `404`，浏览器和客户端统一使用分块上传协议，不设固定总大小上限。
+
+- **双栏进度**：`Manager.emit` 每 ≥100 ms 推一次任务快照。WS 侧在连接建立时订阅传输事件（`handleWS` 内的 `transfers.Subscribe`），每条事件都会**重新校验 Cookie 和该会话权限**，通过后以 `transfer.progress`（无 `channelId`）下发。前端 `sftpStore.applyProgress` 合并到任务列表。也可 `GET /api/transfers?sessionId=...` 回查。
 - **取消**：`DELETE /api/transfers/{id}` → `Manager.Cancel` 取消任务 ctx，`context.AfterFunc` 关掉源/目标流以解除阻塞，然后等待流关闭与暂存清理，状态落 `canceled`。出错信息只用公共码，不带远端原始错误。
-- **覆盖**：目标已存在且请求没带 `overwrite` 时返回 `conflict`；带 `overwrite` 时先写一条 `transfer.overwrite` 审计再执行。
-- **越界拦截点**（三处，互相独立）：
+- **覆盖**：仅双栏任务允许显式传 `overwrite=true`，此时先写一条 `transfer.overwrite` 审计再执行，且不能暂停续传。浏览器分块上传拒绝覆盖同名文件。
+- **越界拦截点**：
   - `sftp.Normalize`：拒绝含 `\` 或 NUL 的路径，逐段扫描 `..`，深度为负即 `ErrPathEscapes`。
   - `sftp.Local.checked`：本地侧只接受「服务端根内相对路径」，拒绝绝对路径、盘符、`:`、控制字符；逐段 `Lstat` 拒绝符号链接；`.tmp` 目录保留给传输暂存。
-  - 文本读写上限 `sftp.TextLimit = 1 MiB`，前端另有一次 64 MiB 文件大小预检。
-- **失败映射**：`fileError` → `sftp.ErrorCode` 给出 `403 路径越界或禁止访问`、`404 文件不存在`、`409 目标存在或目录非空`、`422 文件参数无效`；超过上传上限返回 `413 文件不能超过64MB`。
+- **文本编辑**：`sftp.TextLimit = 1 MiB` 仅限制文本读写，文件传输不受文本编辑上限约束。
+- **失败映射**：`fileError` → `sftp.ErrorCode` 给出 `403 路径越界或禁止访问`、`404 文件不存在`、`409 目标存在或目录非空`、`422 文件参数无效`。
 
 ---
 

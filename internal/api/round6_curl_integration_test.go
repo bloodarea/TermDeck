@@ -213,35 +213,35 @@ func TestRound6IsolatedCurl(t *testing.T) {
 	if len(payload) != 1<<20 {
 		t.Fatal("payload size")
 	}
-	// Use curl stdin multipart streaming so no local fixture file is needed.
-	args := []string{"--silent", "--show-error", "--max-time", "30", "--cookie", jar, "--form", "sessionId=" + ids[0], "--form", "remotePath=/upload-big.bin", "--form", "file=@-;filename=upload-big.bin", "--write-out", "\n%{http_code}", base + "/api/transfers/upload"}
+	raw = curl("POST", "/api/transfers/upload?resume=init", map[string]any{
+		"sessionId": ids[0], "remotePath": "/upload-big.bin", "size": len(payload),
+		"clientUploadId": "12345678-1234-4321-8765-123456789012", "fingerprint": strings.Repeat("a", 64),
+	}, 200)
+	var initialized struct{ UploadID string }
+	if json.Unmarshal(raw, &initialized) != nil || initialized.UploadID == "" {
+		t.Fatal("resumable upload init missing id")
+	}
+	args := []string{"--silent", "--show-error", "--max-time", "30", "--cookie", jar, "--header", "Content-Type: application/octet-stream",
+		"--data-binary", "@-", "--write-out", "\n%{http_code}", base + "/api/transfers/upload?resume=chunk&uploadId=" + initialized.UploadID + "&offset=0"}
 	c := exec.Command("curl", args...)
 	c.Stdin = bytes.NewReader(payload)
 	uploaded, e := c.Output()
 	if e != nil {
-		t.Fatal("curl multipart failed")
+		t.Fatal("curl chunk upload failed")
 	}
 	i := bytes.LastIndexByte(uploaded, '\n')
-	if i < 0 || string(uploaded[i+1:]) != "202" {
-		t.Fatal("upload HTTP status invalid")
+	if i < 0 || string(uploaded[i+1:]) != "200" {
+		t.Fatal("chunk upload HTTP status invalid")
 	}
+	var finalized struct {
+		State  string
+		Offset int64
+	}
+	if json.Unmarshal(uploaded[:i], &finalized) != nil || finalized.State != "done" || finalized.Offset != 1<<20 {
+		t.Fatal("chunk upload did not confirm publication")
+	}
+	t.Log("curl resume=init/chunk => 200; /upload-big.bin 1048576 bytes")
 	var task struct{ TransferID string }
-	if json.Unmarshal(uploaded[:i], &task) != nil || task.TransferID == "" {
-		t.Fatal("upload task absent")
-	}
-	t.Log("curl POST /api/transfers/upload => 202; /upload-big.bin 1048576 bytes")
-	wsRead(t, ws, func(m terminal.Envelope) bool {
-		if m.Type != "transfer.progress" {
-			return false
-		}
-		var p struct {
-			TransferID string
-			State      string
-			DoneBytes  int64
-		}
-		json.Unmarshal(m.Payload, &p)
-		return p.TransferID == task.TransferID && p.State == "done" && p.DoneBytes == 1<<20
-	})
 	raw = curl("POST", "/api/transfers", map[string]any{"sessionId": ids[0], "direction": "download", "remotePath": "/upload-big.bin", "localPath": "readback.bin"}, 202)
 	json.Unmarshal(raw, &task)
 	for {
@@ -265,7 +265,7 @@ func TestRound6IsolatedCurl(t *testing.T) {
 	if len(readback) != len(payload) || expected != actual {
 		t.Fatal("readback size/hash mismatch")
 	}
-	t.Logf("real upload/readback size=%d SHA256=%x MATCH; transfer.progress done observed", len(readback), actual)
+	t.Logf("real upload/readback size=%d SHA256=%x MATCH", len(readback), actual)
 	curl("GET", "/api/groups", nil, 200)
 	curl("POST", "/api/groups/rename", map[string]string{"from": "R6", "to": "R6-renamed"}, 200)
 	curl("POST", "/api/groups/delete", map[string]string{"name": "R6-renamed"}, 200)

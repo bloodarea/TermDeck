@@ -2,9 +2,11 @@
 // 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 // 仅翻译界面文案，不改会话数据、凭据或后端错误正文。
 import { usePreferences } from './preferences'
+import { fileLabels } from './fileLabels'
 
 export type Language = 'zh-CN' | 'en-US'
 export const dictionary: Record<string, Record<Language, string>> = {
+  ...Object.fromEntries(Object.entries(fileLabels).map(([key, label]) => [key, { 'zh-CN': key, 'en-US': label }])),
   '原机器 DPAPI 绑定已解除': { 'zh-CN': '原机器 DPAPI 绑定已解除', 'en-US': 'The original machine DPAPI binding has been removed' },
   '确认后原机器 DPAPI 绑定已解除': { 'zh-CN': '确认后原机器 DPAPI 绑定已解除', 'en-US': 'Confirm to remove the original machine DPAPI binding' },
   '保险库保护模式': { 'zh-CN': '保险库保护模式', 'en-US': 'Vault protection mode' },
@@ -552,7 +554,7 @@ export const dictionary: Record<string, Record<Language, string>> = {
   "本地文件操作": {"zh-CN":"本地文件操作","en-US":"Local file actions"},
   "远程文件操作": {"zh-CN":"远程文件操作","en-US":"Remote file actions"},
   "已刷新 {count} 次，": {"zh-CN":"已刷新 {count} 次，","en-US":"Refreshed {count} times, "},
-  "释放文件，上传到 {path}（单文件 ≤64MB）": {"zh-CN":"释放文件，上传到 {path}（单文件 ≤64MB）","en-US":"Drop files to upload to {path} (up to 64MB per file)"},
+  "释放文件，上传到 {path}": {"zh-CN":"释放文件，上传到 {path}","en-US":"Drop files to upload to {path}"},
   "{count} 个项目": {"zh-CN":"{count} 个项目","en-US":"{count} items"},
   "无匹配文件": {"zh-CN":"无匹配文件","en-US":"No matching files"},
   "暂无文件": {"zh-CN":"暂无文件","en-US":"No files"},

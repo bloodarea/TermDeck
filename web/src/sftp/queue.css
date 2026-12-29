@@ -1,0 +1,53 @@
+/* SFTP 队列表格和下置页签。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   宽度不足时仅表格滚动，页签仍保留在分区底部。 */
+.sftp-queue {
+  display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--sheet); color: var(--sftp-text); font-size: 12px;
+  border-top: 1px solid var(--sftp-border); overflow: hidden;
+}
+.sftp-queue .queue-scroll { flex: 1 1 0; overflow: auto; scrollbar-width: thin; }
+.sftp-queue table { table-layout: fixed; border-collapse: separate; border-spacing: 0; width: 100%; min-width: 720px; font: inherit; color: inherit; }
+.sftp-queue col:nth-child(1) { width: clamp(130px, 50% - 225px, 28%); }
+.sftp-queue col:nth-child(2) { width: 55px; }
+.sftp-queue col:nth-child(3) { width: clamp(130px, 50% - 225px, 25%); }
+.sftp-queue col:nth-child(4) { width: 112px; }
+.sftp-queue col:nth-child(5) { width: 70px; }
+.sftp-queue th, .sftp-queue td {
+  padding: 0 6px; height: 23px; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sftp-queue th { position: sticky; top: 0; background: var(--strip); font-weight: 400; border: solid var(--sftp-border); border-width: 0 1px 1px 0; }
+.sftp-queue tbody tr:hover { background: var(--sftp-hover-bg); }
+.sftp-queue td:nth-child(4) { text-align: end; font-variant-numeric: tabular-nums; }
+.sftp-queue td:nth-child(2) { font: bold 18px/1 sans-serif; text-align: center; }
+.sftp-queue .is-up { color: var(--sftp-active); }
+.sftp-queue .is-down { color: #409964; }
+.sftp-queue .queue-state, .sftp-queue footer, .sftp-queue [role='tablist'] { display: flex; align-items: center; }
+.sftp-queue .queue-state { gap: 5px; flex-wrap: wrap; }
+.sftp-queue .queue-state .queue-error { flex: 1 0 100%; order: 1; }
+.sftp-queue .queue-state progress { width: 75px; height: 12px; min-width: 14px; accent-color: var(--sftp-active); }
+.sftp-queue .queue-state button { margin-left: auto; color: var(--sftp-active); padding: 0 2px; }
+.sftp-queue .queue-error { color: var(--sftp-link); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.sftp-queue > .queue-error { padding: 2px 6px; }
+.sftp-queue footer { flex: none; background: var(--strip); overflow-x: auto; scrollbar-width: thin; border-top: 1px solid var(--sftp-border); }
+.sftp-queue [role='tablist'] { margin-right: auto; }
+.sftp-queue button, .sftp-queue select {
+  cursor: pointer; font: inherit; background: transparent; color: inherit; border: 0; white-space: nowrap; padding: 0;
+}
+.sftp-queue select { background: var(--sftp-path-bg); }
+.sftp-queue footer button { height: 25px; padding: 0 9px; border-right: 1px solid var(--sftp-border); }
+.sftp-queue button:hover:not(:disabled) { background: var(--sftp-hover-bg); }
+.sftp-queue button:disabled { opacity: .55; cursor: default; }
+.sftp-queue button[aria-selected='true'] { background: var(--sftp-path-bg); box-shadow: inset 0 -2px var(--sftp-active); }
+.sftp-queue { position: relative; }
+.sftp-queue tbody { user-select: none; }
+.sftp-queue tbody tr[aria-selected=true] { background: color-mix(in srgb, var(--sftp-active) 24%, var(--sheet)); }
+.sf-queue-empty, .sf-drop-hint { position: absolute; inset: 24px 0 26px; display: grid; place-items: center; color: var(--sftp-muted); pointer-events: none; }
+.sf-drop-hint { z-index: 2; inset: 2px 3px 28px; border: 2px dashed var(--sftp-active); background: color-mix(in srgb, var(--sheet) 94%, var(--sftp-active)); color: var(--sftp-text); overflow-wrap: anywhere; }
+.sf-queue-menu { position: fixed; z-index: 12000; min-width: 186px; max-height: calc(100vh - 6px); overflow: auto; padding: 3px; border: 1px solid var(--sftp-border); color: var(--sftp-text); background: var(--sftp-path-bg); box-shadow: 0 3px 14px #0003; font: 13px/1.4 'Segoe UI', 'Microsoft YaHei UI', sans-serif; }
+.sf-queue-menu button { display: flex; width: 100%; text-align: left; padding: 4px 18px 4px 0; background: transparent; color: inherit; font: inherit; border: 0; }
+.sf-queue-menu button span { width: 26px; text-align: center; color: var(--sftp-active); }
+.sf-queue-menu button:disabled { opacity: .43; }
+.sf-queue-menu button:enabled:is(:hover,:focus-visible) { background: var(--sftp-hover-bg); outline: 1px solid var(--sftp-active); }
+.sf-queue-menu hr { margin: 3px; border: none; border-top: 1px solid var(--sftp-border); }
+.sf-priority-label { color: var(--sftp-muted); padding-left: 8px; font-size: 12px; }

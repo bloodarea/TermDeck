@@ -404,6 +404,16 @@ export const IconTransfer = (p: IconProps) => (
   </Svg>
 )
 
+// 传输队列预览：列表 + 进度箭头
+export const IconTransferPreview = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M7 8h6M7 16h4" />
+    <path d="M7 12h10M17 12l-2-2m2 2-2 2" />
+    <path d="M17 6v3m-1.5-1.5L17 9l1.5-1.5" />
+  </Svg>
+)
+
 /* ===== 会话右键菜单 ===== */
 
 // 连接：双向箭头

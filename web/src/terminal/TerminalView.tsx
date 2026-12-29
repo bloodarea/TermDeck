@@ -18,12 +18,14 @@ import { clearTerminalInput, reconnectSeparatorLine, showConnectionFailure } fro
 import { bindTerminalStateAttrs } from './terminalStateAttrs'
 import { matchTerminalKey } from './terminalKeys'
 import StatusBar from './StatusBar'
-import { useSftpStore } from '../sftp/sftpStore'
+import { getSessionSftpStore } from '../sftp/sftpStore'
 import ViewTabs from './ViewTabs'
 import { PaneActionIcons } from './PaneToolbar'
 import ServerInfoPanel from './ServerInfoPanel'
 import { IconClose, IconCopy, IconPaneClear } from '../icons'
 import SftpView from '../sftp/SftpView'
+import SftpStatusBar from '../sftp/SftpStatusBar'
+import TransferQueuePreview from '../sftp/TransferQueuePreview'
 
 interface Props {
   title: string
@@ -80,10 +82,10 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
   const [isSearchOpen, setIsSearchOpen] = useState(false)
   const searchPosition = useRef(-1)
   const identityRef = useRef({ tabId: '', sessionId: '' })
-  // 传输入口挂在工具栏，计数与开关来自 sftp store
-  const transferPanelOpen = useSftpStore((state) => state.transferPanelOpen)
-  const toggleTransferPanel = useSftpStore((state) => state.toggleTransferPanel)
-  const transfers = useSftpStore((state) => state.transfers)
+  // 传输入口和计数按当前 SSH 会话绑定，不随面板切换或标签重挂丢失。
+  const sftpStore = getSessionSftpStore(sessionId)
+  const transferPanelOpen = sftpStore((state) => state.transferPanelOpen)
+  const transfers = sftpStore((state) => state.transfers)
   const [serverInfoOpen, setServerInfoOpen] = useState(false)
   const rightClickPaste = usePreferences((state) => state.preferences.rightClickPaste)
   // 侧栏状态目前仅存在于 AppShell 内；此处按契约保留可访问的本地视觉反馈。
@@ -97,6 +99,16 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
   identityRef.current = { tabId: resolvedTabId, sessionId }
   const searchOpenRef = useRef(isSearchOpen)
   searchOpenRef.current = isSearchOpen
+  const openTransferQueue = () => {
+    sftpStore.setState({ transferPreviewOpen: false, transferPanelOpen: true })
+    if (activeView !== 'sftp') setViewMode(viewTabId, 'sftp')
+  }
+  const toggleTransferQueue = () => {
+    if (activeView !== 'sftp') {
+      setViewMode(viewTabId, 'sftp')
+      sftpStore.setState({ transferPanelOpen: true })
+    } else sftpStore.getState().toggleTransferPanel()
+  }
 
   // 自动聚焦只在「安全时机」发生：面板可见、当前标签、没有搜框/对话框/其它输入框占着焦点。
   // 浏览器里按键只发给拥有焦点的元素；不补这一步，从侧栏点开会话后 Ctrl+C 会被浏览器当复制吞掉。
@@ -318,7 +330,8 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
             transferDone={transfers.filter((t) => t.status === 'done').length}
             transferTotal={transfers.length}
             transferOpen={transferPanelOpen}
-            onTransfer={toggleTransferPanel}
+            onTransfer={toggleTransferQueue}
+            transferPreview={<TransferQueuePreview store={sftpStore} onOpenQueue={openTransferQueue} />}
             textActions={
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} aria-label={t("终端文本操作")} data-testid="terminal-text-actions">
                 <button type="button" className="pane-action-button" data-testid="terminal-copy" title={t("复制选中文本")} aria-label={t("复制选中文本")} onClick={() => void clipboard('copy')}>
@@ -373,13 +386,14 @@ export default function TerminalView({ title, sessionId, tabId, host, port, user
           <div className="terminal-host" data-testid="terminal-host" ref={hostRef} />
         </div>
         <div className="terminal-view-content" data-testid="sftp-view" hidden={activeView !== 'sftp'}>
-          <SftpView />
+          <SftpView tabId={resolvedTabId} />
         </div>
       </div>
       {/* 侧栏覆盖在终端之上，用「整块从右侧滑入」制造推拉的观感，终端不重排 */}
       <ServerInfoPanel open={serverInfoOpen} onClose={() => setServerInfoOpen(false)} host={host} port={port} user={user} />
-      <StatusBar tabId={resolvedTabId} title={title} host={host} port={port} user={user}
-        serverInfoOpen={serverInfoOpen} onToggleServerInfo={() => setServerInfoOpen((v) => !v)} />
+      {activeView === 'sftp' ? <SftpStatusBar sessionId={sessionId} /> :
+        <StatusBar tabId={resolvedTabId} title={title} host={host} port={port} user={user}
+          serverInfoOpen={serverInfoOpen} onToggleServerInfo={() => setServerInfoOpen((v) => !v)} />}
     </div>
   )
 }

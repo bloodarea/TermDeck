@@ -40,6 +40,9 @@ func (s *Server) InitializeFiles() error {
 		if s.files.err != nil {
 			return
 		}
+		if s.files.err = s.files.local.CleanupStaging(); s.files.err != nil {
+			return
+		}
 		s.files.remote = sftp.New(s.hub)
 		s.files.transfers = transfer.New(s.files.local, func(ctx context.Context, id string) (sftp.FileSystem, error) { return s.files.remote.Client(ctx, id) })
 	})
@@ -66,12 +69,62 @@ func (s *Server) fileAudit(r *http.Request, action, target string) error {
 	p, _ := auth.FromContext(r.Context())
 	return s.st.Audit(r.Context(), store.Audit{Actor: p.ID, Role: p.Role, Action: action, Target: target, Result: "requested"})
 }
+
+// Session authorization and audit must precede streaming. Never append JSON to a partial download.
+func streamRemoteFile(w http.ResponseWriter, r *http.Request, fs sftp.FileSystem) {
+	p := r.URL.Query().Get("path")
+	clean, err := sftp.Normalize(p)
+	if err != nil || clean != p || p == "/" {
+		fileError(w, sftp.ErrPathEscapes)
+		return
+	}
+	for i := 1; i <= len(p); i++ {
+		if i < len(p) && p[i] != '/' {
+			continue
+		}
+		info, e := fs.Stat(p[:i])
+		if e != nil {
+			fileError(w, e)
+			return
+		}
+		if i < len(p) {
+			if !info.IsDir() {
+				fileError(w, sftp.ErrPathEscapes)
+				return
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() || info.Size() < 0 {
+			fileError(w, sftp.ErrConflict)
+			return
+		}
+		src, e := fs.Open(p)
+		if e != nil {
+			fileError(w, e)
+			return
+		}
+		defer src.Close()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+		w.WriteHeader(http.StatusOK)
+		if _, e = io.CopyN(w, src, info.Size()); e != nil {
+			return
+		}
+	}
+}
+
 func (s *Server) handleFileRoute(w http.ResponseWriter, r *http.Request) bool {
 	var id, op string
 	local := false
 	if strings.HasPrefix(r.URL.Path, "/api/local/") {
 		local = true
 		op = strings.TrimPrefix(r.URL.Path, "/api/local/")
+		if op == "upload-plan" {
+			s.localUploadPlan(w, r)
+			return true
+		}
 	} else {
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/sessions/"), "/")
 		if len(parts) != 3 || parts[1] != "sftp" || parts[0] == "" {
@@ -89,14 +142,18 @@ func (s *Server) handleFileRoute(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	want := "POST"
-	if op == "list" || op == "read" {
+	if op == "download" && local {
+		writeErr(w, 404, "not_found", "接口不存在")
+		return true
+	}
+	if op == "list" || op == "read" || op == "download" {
 		want = "GET"
 	}
 	if op == "write" {
 		want = "PUT"
 	}
 	switch op {
-	case "list", "read", "write", "mkdir", "rename", "chmod", "delete", "copy":
+	case "list", "read", "download", "write", "mkdir", "rename", "chmod", "delete", "copy":
 	default:
 		writeErr(w, 404, "not_found", "接口不存在")
 		return true
@@ -118,6 +175,14 @@ func (s *Server) handleFileRoute(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		fs = remote
+	}
+	if op == "download" {
+		if err := s.fileAudit(r, "sftp.download", id); err != nil {
+			apiError(w, err)
+		} else {
+			streamRemoteFile(w, r, fs)
+		}
+		return true
 	}
 	if op == "list" || op == "read" {
 		p := r.URL.Query().Get("path")
@@ -274,6 +339,7 @@ func (s *Server) handleTransferRoute(w http.ResponseWriter, r *http.Request) boo
 				}
 			}
 			p, _ := auth.FromContext(r.Context())
+			in.SessionVersion = transferVersion(target)
 			t, e := m.Start(auth.WithPrincipal(s.ctx, p), in)
 			if e != nil {
 				fileError(w, e)
@@ -310,11 +376,33 @@ func (s *Server) handleTransferRoute(w http.ResponseWriter, r *http.Request) boo
 		fileError(w, e)
 		return true
 	}
-	if _, e = s.sessions.Get(r.Context(), t.SessionID); e != nil {
+	target, e := s.sessions.Get(r.Context(), t.SessionID)
+	if e != nil {
 		apiError(w, e)
 		return true
 	}
 	if len(parts) == 2 {
+		if parts[1] == "pause" || parts[1] == "resume" {
+			if !method(w, r, "POST") {
+				return true
+			}
+			if parts[1] == "pause" {
+				t, e = m.Pause(t.ID)
+			} else {
+				p, _ := auth.FromContext(r.Context())
+				t, e = m.Resume(auth.WithPrincipal(s.ctx, p), t.ID, transferVersion(target))
+			}
+			if e != nil {
+				if errors.Is(e, transfer.ErrPausedLimit) {
+					writeErr(w, 429, "busy", "暂停的任务过多，请先取消或继续旧任务")
+				} else {
+					fileError(w, e)
+				}
+			} else {
+				writeJSON(w, 200, t)
+			}
+			return true
+		}
 		if parts[1] != "download" {
 			writeErr(w, 404, "not_found", "接口不存在")
 			return true
@@ -340,7 +428,7 @@ func (s *Server) handleTransferRoute(w http.ResponseWriter, r *http.Request) boo
 	case "GET":
 		writeJSON(w, 200, t)
 	case "DELETE":
-		t, e = m.Cancel(t.ID)
+		t, e = m.CancelWithSession(r.Context(), t.ID, transferVersion(target))
 		if e != nil {
 			fileError(w, e)
 		} else {
@@ -350,4 +438,9 @@ func (s *Server) handleTransferRoute(w http.ResponseWriter, r *http.Request) boo
 		method(w, r, "GET, DELETE")
 	}
 	return true
+}
+
+// Re-authenticate on every resume and refuse to append after a session was edited.
+func transferVersion(target session.Session) string {
+	return strings.Join([]string{target.Host, strconv.Itoa(target.Port), target.User, target.Protocol, target.UpdatedAt}, "\x00")
 }

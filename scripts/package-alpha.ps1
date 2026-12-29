@@ -1,4 +1,4 @@
-﻿# TermDeck alpha 打包脚本（Windows PowerShell）
+# TermDeck alpha 打包脚本（Windows PowerShell）
 # 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 # 雷点：
 #   1. 目录结构按运维的使用习惯组织：双击 TermDeck.exe 即启动并自动开浏览器，包内不放 ps1/cmd 脚本。
@@ -14,7 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.2.0-alpha.3'
+$version = '0.3.0-alpha.1'
 $name = "TermDeck-$version-Windows-x64"
 $stage = Join-Path $root "dist\$name"
 $zip = Join-Path $root "dist\$name.zip"

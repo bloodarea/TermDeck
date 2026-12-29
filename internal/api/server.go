@@ -28,7 +28,7 @@ import (
 	"termdeck/internal/vault"
 )
 
-const Version = "0.2.0-alpha.3"
+const Version = "0.3.0-alpha.1"
 
 type Server struct {
 	cfg         config.Config
@@ -44,6 +44,7 @@ type Server struct {
 	cancel      context.CancelFunc
 	forwards    *sshhub.Forwards
 	files       fileServices
+	uploads     resumeRegistry
 	termMu      sync.Mutex
 	terminals   map[string][]*terminal.Manager
 	loginLimits *loginLimiter
@@ -111,14 +112,14 @@ func (s *Server) Handler() http.Handler {
 		if r.URL.Path == "/api/sessions/import" || r.URL.Path == "/api/backup/restore" {
 			limit = 2 << 20
 		}
-		if r.URL.Path == "/api/transfers/upload" {
-			limit = (64 << 20) + (64 << 10)
-		}
 		// A 1 MiB text can require six times its size when JSON-escaped.
 		if r.Method == "PUT" && (r.URL.Path == "/api/local/write" || strings.HasPrefix(r.URL.Path, "/api/sessions/") && strings.HasSuffix(r.URL.Path, "/sftp/write")) {
 			limit = 6*(1<<20) + 4096
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		// Browser uploads bound metadata separately and stream the file to SFTP.
+		if r.Method != http.MethodPost || r.URL.Path != "/api/transfers/upload" {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		switch r.URL.Path {
 		case "/api/health":

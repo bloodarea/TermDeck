@@ -1,0 +1,8 @@
+/* 参数化操作弹窗只补充内部布局；容器、遮罩、按钮和进出动画全部复用共享 TitlebarDialog。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。 */
+.sf-agent-switch { display: flex; gap: 8px; margin-bottom: 12px; }
+.sf-agent-switch .td-dialog-button { flex: 1 1 0; min-width: 0; }
+.sf-agent-error { margin: 12px 0 0; }
+.sf-agent-preview { margin-top: 12px; color: var(--text-secondary); line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
+.sf-agent-preview p { margin: 0 0 8px; }
+.sf-agent-preview > div { max-height: 30vh; overflow: auto; padding: 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); }

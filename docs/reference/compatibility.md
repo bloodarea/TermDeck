@@ -2,7 +2,7 @@
 
 文档语言：中文
 
-适用版本：**0.1.0-alpha.3**（`internal/api/server.go:30`）
+适用版本：**0.3.0-alpha.1**（`internal/api/server.go:30`）
 
 本文说明三件事：后端跑在哪个操作系统上会得到什么能力、每种远程协议到底支持到哪一步、浏览器需要具备哪些现代 API。文中「已实现」指代码路径完整并有对应测试；「已实现未验证」指代码完整但验证只到单元/仿真层，没有真实外部目标；「不支持」指代码里根本不存在该路径。
 
@@ -110,11 +110,13 @@ Telnet 会话只使用 `host` 与 `port`：落库时非 SSH 协议携带凭据�
 | 可用会话 | 仅 `protocol=ssh`；其他协议 `422` | `internal/api/sftp_api.go:86`–`89` |
 | 操作集 | `list`/`read`/`write`/`mkdir`/`rename`/`chmod`/`delete`/`copy` | `internal/api/sftp_api.go:99`–`103` |
 | 文本读写上限 | 1 MiB（`TextLimit`） | `internal/sftp/sftp.go:28` |
-| 单次上传上限 | 64 MiB | `internal/api/server.go:78`–`80`；`internal/api/upload_api.go:79` |
+| 浏览器上传 | 网页按 4 MiB 分块，支持暂停与继续，断点闲置 24 小时过期；不设固定总大小上限。旧单次 multipart 入口已移除，不带 `resume` 返回 404 | `internal/api/resume_upload.go`、`internal/api/upload_api.go` |
+| 参数化上传 | 根内单个普通文件或递归子目录。预览上限 10,000 项、64 层，根内相对路径最多 4096 字节 | `internal/api/path_plan.go` |
+| 双栏断点续传 | 非覆盖上传和下载可暂停、继续，恢复时完整校验已确认前缀。暂停记录最多 256 条、闲置 24 小时回收；两种断点均不跨引擎重启保留 | `internal/transfer/copy_checkpoint.go`、`internal/transfer/transfer.go` |
 | 符号链接 | 路径任一段是符号链接即拒绝（`forbidden`），递归复制不跟随链接 | `internal/sftp/sftp.go:102`–`124` |
 | 路径穿越 | `..` 越界与反斜杠/NUL 直接拒绝 | `internal/sftp/sftp.go:53`–`64` |
 | 本地根 | `TERMDECK_LOCAL_ROOT`，`.tmp` 为保留目录 | `internal/sftp/local.go:3`、`:41` |
-| 并发 | 每会话 2 个传输槽位，全局最多 1000 个任务 | `internal/transfer/transfer.go:111`–`117` |
+| 并发 | 双栏任务共用每会话 2 个传输槽位、全局 1000 条任务记录，暂停记录单独限额。浏览器分块上传独立使用全局 8 个初始化与写块处理槽 | `internal/transfer/transfer.go`、`internal/api/resume_upload.go` |
 
 `entry` 里的 `owner`/`group` 只在服务端返回 `*sftp.FileStat` 时填充，否则为空串（`internal/sftp/sftp.go:93`–`99`）。
 
@@ -182,7 +184,7 @@ Telnet 会话只使用 `host` 与 `port`：落库时非 SSH 协议携带凭据�
 - Telnet 只协商 `BINARY`/`SGA`/`NAWS` 三个选项，其余一律拒绝。
 - 串口只接受固定的五档波特率，且 `flowControl` 只能是 `none`。
 - 串口通道的 resize 是静默 no-op，改窗口大小不会影响设备。
-- SFTP 文本读写单次上限 1 MiB，浏览器上传单次上限 64 MiB。
+- SFTP 文本读写单次上限 1 MiB。大文件上传受目标文件系统、可用空间与配额限制。
 - SFTP 路径上任一段是符号链接即拒绝访问，递归复制不跟随链接。
 - `.tmp` 是本地文件根的保留目录，不可列出、不可访问。
 - 端口转发必须绑定单个 SSH 会话，不能叠加多级跳板；`local`/`dynamic` 的监听地址必须是回环地址。

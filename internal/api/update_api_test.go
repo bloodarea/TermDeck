@@ -71,8 +71,8 @@ func TestUpdateCheckReportsNewerRelease(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[
 			{"tag_name":"v0.1.0-alpha.2","published_at":"2026-11-01T00:00:00Z","html_url":"https://example.invalid/r2"},
-			{"tag_name":"v0.2.0","name":"TermDeck 0.2.0","published_at":"2026-12-10T00:00:00Z","html_url":"https://example.invalid/r3","prerelease":true},
-			{"tag_name":"v0.3.0","draft":true,"html_url":"https://example.invalid/draft"}
+			{"tag_name":"v0.9.0","name":"TermDeck 0.9.0","published_at":"2026-12-10T00:00:00Z","html_url":"https://example.invalid/r3","prerelease":true},
+			{"tag_name":"v9.9.9","draft":true,"html_url":"https://example.invalid/draft"}
 		]`))
 	}))
 	defer feed.Close()
@@ -85,7 +85,7 @@ func TestUpdateCheckReportsNewerRelease(t *testing.T) {
 	body := updateCall(t, f, cookie, 200).Body.String()
 	for _, want := range []string{
 		`"currentVersion":"` + Version + `"`,
-		`"latestVersion":"0.2.0"`, // 草稿被忽略，取语义版本最大的非草稿
+		`"latestVersion":"0.9.0"`, // 草稿被忽略，取语义版本最大的非草稿
 		`"updateAvailable":true`,
 		`"releaseUrl":"https://example.invalid/r3"`,
 	} {

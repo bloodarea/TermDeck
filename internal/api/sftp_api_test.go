@@ -199,6 +199,10 @@ func TestSFTPProtocolTarget(t *testing.T) {
 	})
 	request(t, ts, agent, "GET", "/api/transfers/"+id, nil, 403)
 	request(t, ts, agent, "DELETE", "/api/transfers/"+id, nil, 403)
+	for _, action := range []string{"pause", "resume"} {
+		request(t, ts, agent, "POST", "/api/transfers/"+id+"/"+action, nil, 403)
+		request(t, ts, admin, "POST", "/api/transfers/"+id+"/"+action, nil, 409)
+	}
 	request(t, ts, admin, "DELETE", "/api/transfers/"+id, nil, 409)
 	request(t, ts, admin, "POST", route+"delete", map[string]any{"paths": []string{base}}, 409)
 	request(t, ts, admin, "GET", route+"read?path="+url.QueryEscape("/../../escape"), nil, 403)
@@ -230,11 +234,30 @@ func TestSFTPProtocolTarget(t *testing.T) {
 		}
 	}
 	largeUp := request(t, ts, admin, "POST", "/api/transfers", map[string]any{"sessionId": saved.ID, "direction": "upload", "localPath": "big.bin", "remotePath": base + "/large.bin"}, 202)
+	pauseResume := func(transferID string) {
+		t.Helper()
+		wsRead(t, conn, func(m terminal.Envelope) bool {
+			var task transfer.Task
+			_ = json.Unmarshal(m.Payload, &task)
+			return m.Type == "transfer.progress" && task.ID == transferID && task.State == "running" && task.DoneBytes > 0
+		})
+		uri := "/api/transfers/" + transferID
+		paused := request(t, ts, admin, "POST", uri+"/pause", nil, 200)
+		if paused["state"] != "paused" || paused["resumable"] != true || paused["doneBytes"].(float64) <= 0 {
+			t.Fatal("expected a nonzero resumable checkpoint")
+		}
+		resumed := request(t, ts, admin, "POST", uri+"/resume", nil, 200)
+		if resumed["state"] != "queued" || resumed["transferId"] != transferID || resumed["doneBytes"] != paused["doneBytes"] {
+			t.Fatal("restart did not preserve acknowledged offset")
+		}
+	}
+	pauseResume(largeUp["transferId"].(string))
 	if task := waitHTTPTask(t, ts, admin, largeUp["transferId"].(string)); task["state"] != "done" {
 		t.Fatal("large source upload failed", task["error"])
 	}
 	cancelDown := request(t, ts, admin, "POST", "/api/transfers", map[string]any{"sessionId": saved.ID, "direction": "download", "localPath": "cancel-download.bin", "remotePath": base + "/large.bin"}, 202)
 	cancelDownID := cancelDown["transferId"].(string)
+	pauseResume(cancelDownID)
 	wsRead(t, conn, func(m terminal.Envelope) bool {
 		var task transfer.Task
 		_ = json.Unmarshal(m.Payload, &task)

@@ -2,7 +2,7 @@
 
 文档语言：中文
 
-适用版本：**0.1.0-alpha.3**（版本常量在 `internal/api/server.go:30`）。
+适用版本：**0.3.0-alpha.1**（版本常量在 `internal/api/server.go:30`）。
 
 **本文件是 TermDeck 接口的唯一权威来源。** 其他文档若与本文冲突，以本文为准；本文只描述代码里真实存在的路由、字段与状态码，凡只能推测的语义均显式标注「（推断，未见明确实现）」。
 
@@ -82,7 +82,7 @@
 
 ### 2.1 请求体
 
-- 除 multipart 上传（`/api/transfers/upload`）外的写接口只接受 JSON；解析启用 `DisallowUnknownFields()`，并在首个值之后再次解码，出现尾随 JSON 即失败（`internal/api/server.go:224`–`244`）。
+- 分块上传接口接收原始二进制分块；旧的单次 multipart 模式已取消。JSON 接口启用 `DisallowUnknownFields()`，并在首个值之后再次解码，出现尾随 JSON 即失败。
 - 解析失败统一 `422`，`code` 为 `invalid`，消息固定为 `请求 JSON 无效`。
 - 请求体上限由路径决定（`internal/api/server.go:73`–`85`）：
 
@@ -90,10 +90,11 @@
 | --- | --- |
 | 默认 | 1 MiB |
 | `/api/sessions/import`、`/api/backup/restore` | 2 MiB |
-| `/api/transfers/upload` | 64 MiB + 64 KiB |
+| `POST /api/transfers/upload`（不带 `resume`） | 文件流不设固定大小上限，两个文本字段各限 4 KiB |
+| `POST /api/transfers/upload?resume=init`、`?resume=chunk` | 初始化 JSON 最多 32 KiB，分块最大 4 MiB，详见 4.6 |
 | `PUT /api/local/write`、`PUT /api/sessions/{id}/sftp/write` | 6 MiB + 4096 字节（JSON 转义膨胀余量） |
 
-超限时返回 `413`，`code` 为 `invalid`。注意两点：`decode()` 产生的 `413` 文案在代码里固定写作「请求体不能超过 1MB」，即使实际上限是 2 MiB 或 6 MiB（`internal/api/server.go:236`–`238`），**不要据此文案判断具体阈值**；浏览器上传路由另有自己的文案「文件不能超过64MB」（`internal/api/upload_api.go:77`–`80`）。
+JSON 请求体超限时返回 `413`，`code` 为 `invalid`。`decode()` 的 `413` 文案固定为「请求体不能超过 1MB」，即使实际上限是 2 MiB 或 6 MiB，也请以上表的阈值为准。
 
 ### 2.2 响应体
 
@@ -212,6 +213,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/sessions/{id}/sftp/list` | 列目录 | 是 | 查询参数 `path`（默认 `/`） | `200`，`path`、`entries` |
 | GET | `/api/sessions/{id}/sftp/read` | 读文本 | 是 | 查询参数 `path` | `200`，`path`、`content`；超 1 MiB 为 `422` |
+| GET | `/api/sessions/{id}/sftp/download` | 原生选择器下载 | 是 | `path` 为规范的远端绝对路径，拒绝目录和符号链接 | `200`，`application/octet-stream`，含 `Content-Length`，不提供断点 |
 | PUT | `/api/sessions/{id}/sftp/write` | 写文本 | 是 | `path`、`content` | `204` |
 | POST | `/api/sessions/{id}/sftp/mkdir` | 建目录 | 是 | `path` | `201` |
 | POST | `/api/sessions/{id}/sftp/rename` | 改名 | 是 | `from`、`to`（目标存在则 `409`） | `204` |
@@ -219,12 +221,16 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 | POST | `/api/sessions/{id}/sftp/delete` | 批量删除 | 是 | `paths`（1–100 项）、`recursive` | `200`，`deleted`、`failed` |
 | POST | `/api/sessions/{id}/sftp/copy` | 复制 | 是 | `from`、`to`、`recursive`、`overwrite` | `201`，`{"copied":[{"from","to"}]}` |
 | GET/PUT/POST | `/api/local/{op}` | 本地同构操作 | 是 | 同上，`op` ∈ `list`/`read`/`write`/`mkdir`/`rename`/`chmod`/`delete`/`copy` | 同上；本地 `list` 默认 `path=.` |
+| POST | `/api/local/upload-plan` | 查询本地根或预览上传清单 | 是 | `sessionId`、`path` | `200`，`root` 或 `items`，见 4.6 |
 | POST | `/api/transfers` | 建传输任务 | 是 | 见 4.6 | `202`，`transferId`、`state=queued` |
+| POST | `/api/transfers/{id}/pause` | 暂停可续传任务 | 是 | 无请求体 | `200`，任务对象 |
+| POST | `/api/transfers/{id}/resume` | 继续已暂停任务 | 是 | 无请求体 | `200`，原任务重新排队 |
 | GET | `/api/transfers` | 列传输 | 是 | 可选 `sessionId` | `200`，`{"transfers":[…]}` |
 | GET | `/api/transfers/{id}` | 单任务详情 | 是 | `id` 为传输 ID | `200`，任务对象 |
 | DELETE | `/api/transfers/{id}` | 取消任务 | 是 | 已结束任务返回 `409` | `200`，`{"state":…}` |
 | GET | `/api/transfers/{id}/download` | 取回下载产物 | 是 | 仅 `direction=download` 且 `state=done` | `200`，`application/octet-stream` |
-| POST | `/api/transfers/upload` | 浏览器上传 | 是 | multipart：`sessionId`、`remotePath` 必须在 `file` **之前** | `202`，`{"transferId":…}`；超 64 MiB 为 `413` |
+| POST | `/api/transfers/upload?resume={op}` | 分块上传 | 是 | `init`、`chunk`、`pause`、`cancel`，见 4.6 | `200`，分块上传状态 |
+| GET | `/api/transfers/upload?resume=list&sessionId={id}` | 查询可恢复的浏览器上传 | 是 | 仅当前身份和会话 | `200`，`{"uploads":[…]}` |
 
 本地文件操作中 `.tmp` 为保留目录，不可通过接口列出或访问（`internal/sftp/local.go:41`、`:77`）。
 
@@ -380,9 +386,42 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 ### 4.6 传输请求与任务
 
-请求：`sessionId`、`direction`（`upload`/`download`）、`localPath`、`remotePath`、`overwrite`。`localPath` 相对 `TERMDECK_LOCAL_ROOT`，下载时省略则取远端文件名。
+#### 参数化操作预览
 
-任务：`transferId`、`sessionId`、`direction`、`localPath`、`remotePath`、`doneBytes`、`totalBytes`、`state`、`error`、`createdAt`、`updatedAt`。`state` ∈ `queued`/`running`/`done`/`failed`/`canceled`（`internal/transfer/transfer.go:109`、`:191`–`208`）。每个会话最多 2 个并发传输，全局最多 1000 个任务（`internal/transfer/transfer.go:111`–`117`）。
+`POST /api/local/upload-plan` 接收 JSON `{"sessionId":"…","path":"releases"}`。接口先检查当前身份对 SSH 会话的访问权限，再只读遍历引擎本地根目录。它不创建远端目录，也不提交传输任务。
+
+- 空 `path` 返回 `{"root":"…"}`。管理员可见绝对路径，其他获准访问的身份看到 `.`。
+- 非空 `path` 可以是根内绝对路径或相对本地根的路径。普通文件生成一项，子目录按父目录在先的顺序递归列出，保留顶层目录名和空目录。
+- `items` 中每项有 `localPath`（根内相对路径）、`relative`（相对远端目标目录的路径）、`directory`（布尔值）、`size`（字节数，目录为零）。例如输入 `releases/linux.iso` 时 `relative` 为 `linux.iso`，输入 `releases` 时子文件的 `relative` 为 `releases/linux.iso`。
+- 拒绝整个本地根、越界、`..`、UNC 路径、保留的 `.tmp`、符号链接与特殊文件。最多 10,000 项，所选项深度为 0，最深 64，根内相对路径最长 4096 字节。超出清单限制返回 `422`。
+
+界面预览时只列出前 100 项，统计覆盖全部条目。用户再次确认后，前端核对目标并创建缺少的目录，然后按文件调用 `POST /api/transfers`。创建目录和传输文件分别鉴权，发生冲突时不会回滚已建目录。
+
+#### 引擎本地根与远端之间的传输
+
+`POST /api/transfers` 的 JSON 请求包含 `sessionId`、`direction`（`upload`/`download`）、`localPath`、`remotePath`、`overwrite`。`localPath` 相对 `TERMDECK_LOCAL_ROOT`，下载时省略则取远端文件名。
+
+任务对象包含 `transferId`、`sessionId`、`direction`、`localPath`、`remotePath`、`doneBytes`、`totalBytes`、`state`、`error`、`createdAt`、`updatedAt`，可选字段 `resumable` 表示支持暂停和继续。状态为 `queued`、`running`、`paused`、`done`、`failed` 或 `canceled`。此类任务由传输管理器执行，每会话 2 个并发槽，全局最多保留 1000 条任务记录。达到上限时回收最旧的已结束记录。暂停的可续传记录独立限制为最多 256 条，闲置 24 小时后自动清理记录与可访问的暂存文件；暂停过多时返回 `429`，不会占满全局任务上限。
+
+`overwrite=false` 的双栏上传、下载支持断点续传。对 `queued` 或 `running` 任务调用 `POST /api/transfers/{id}/pause` 保留暂存文件。对 `paused` 任务调用 `POST /api/transfers/{id}/resume`，引擎重新检查访问权限和会话配置，沿用原 `transferId` 和进度重新排队。状态不允许或配置已变更时返回 `409`。恢复上传或下载前都会完整重读并校验已确认前缀及暂存前缀，不再只采样首尾块。引擎重启后断点失效，启动和首次向远端目录上传时会清理可识别的旧暂存文件。
+
+#### 浏览器分块上传
+
+网页选择文件或拖入文件时使用 `/api/transfers/upload?resume=…`。这一组接口使用 `uploadId` 和每次请求的确认偏移量，独立于 `GET /api/transfers` 中的任务。
+
+| 方法与 `resume` 值 | 参数与行为 |
+| --- | --- |
+| `POST init` | JSON 传入 `sessionId`、`remotePath`（含文件名）、`clientUploadId`（UUID）、`size`（非负字节数）和 `fingerprint`（64 位小写十六进制字符串）。恢复时可附原 `uploadId`。同一身份重复提交相同的 `clientUploadId` 可找回已确认位置 |
+| `POST chunk` | 查询参数 `uploadId`、`offset`。请求体为原始文件字节，长度必须等于 `min(4 MiB, size - offset)`。零字节文件也需在位置 0 发送一次空块。按顺序提交，最后一块成功后状态为 `done` |
+| `POST pause` | 查询参数 `uploadId`，保留暂存和确认位置。继续时以原元数据再次调用 `init` |
+| `POST cancel` | 查询参数 `uploadId`，丢弃暂存和断点 |
+| `GET list` | 查询参数 `sessionId`，返回 `uploads` 数组，列出当前身份、该会话且断点未过期的暂存任务，包括会话被编辑后等待取消的任务 |
+
+成功响应为 `200`，单项包含初始化元数据以及 `uploadId`、`state`、`offset`（下一个待写字节的位置）、`prefixDigest`。客户端以确认位置为准。分块状态或偏移冲突时返回 `409`，应重新初始化核对位置。初始化和写块共用 8 个处理槽，繁忙时返回 `429`。断点闲置 24 小时后过期，无法跨引擎重启恢复。会话被编辑后不能再续传或新写块；`pause` 和 `cancel` 仍可清理任务，`cancel` 只使用旧连接，不会用修改后的会话配置连接新主机。
+
+网页计算 `fingerprint` 时，依次拼接文件开头和结尾各最多 1 MiB 的字节及 UTF-8 文本 `大小:最后修改时间`（字节、Unix 毫秒），取 SHA-256 的小写十六进制值。重新选文件时还会比较 `prefixDigest`，即按顺序拼接已确认分块的 SHA-256 原始摘要后再次计算 SHA-256 的小写十六进制值。
+
+旧式单次 multipart 上传接口已经取消：对 `/api/transfers/upload` 不带 `?resume` 的请求返回 `404`。当前网页、客户端和脚本统一使用上表的分块协议；它没有恢复 64 MiB 或其它固定总大小上限，每次请求以最多 4 MiB 的有界分块写入。
 
 ### 4.7 监控采样
 
@@ -444,7 +483,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 ```json
 {
   "status": "ok",
-  "version": "0.1.0-alpha.3",
+  "version": "0.3.0-alpha.1",
   "uptimeSeconds": 3612,
   "loopbackOnly": true
 }
@@ -461,7 +500,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 ```json
 {
-  "version": "0.1.0-alpha.3"
+  "version": "0.3.0-alpha.1"
 }
 ```
 
@@ -554,6 +593,6 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 ## 8. 变更约定
 
-- 本文随 `api.Version` 一同演进；当前对应 `0.1.0-alpha.3`。
+- 本文随 `api.Version` 一同演进；当前对应 `0.3.0-alpha.1`。
 - `code` 字段视为稳定契约，`message` 视为展示文案。
 - 新增路由必须同时更新本文与 `internal/api` 下的测试，否则视为契约缺失。

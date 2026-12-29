@@ -33,6 +33,7 @@ export interface PaneToolbarProps {
   transferTotal?: number
   transferOpen?: boolean
   onTransfer?: () => void
+  transferPreview?: ReactNode
   /** Text actions prepend to the same right-aligned row; existing icons keep their positions. */
   textActions?: ReactNode
 }
@@ -68,6 +69,7 @@ export function PaneActionIcons({
   transferTotal = 0,
   transferOpen = false,
   onTransfer,
+  transferPreview,
   textActions,
 }: Omit<PaneToolbarProps, 'isMaximized' | 'onMaximize'>) {
   const t = useT()
@@ -87,6 +89,7 @@ export function PaneActionIcons({
           </span>
         )}
       </button>
+      {transferPreview}
       <button type="button" className="pane-action-button" data-testid="pane-toolbar-hierarchy"
         title={t("会话层级")} aria-label={t("会话层级")} aria-pressed={isHierarchyActive} onClick={onHierarchy}>
         <IconHierarchy size={18} />

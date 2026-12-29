@@ -96,8 +96,12 @@ export interface UpdateStatus {
 }
 
 export class ApiError extends Error {
-  constructor(public code: string, message: string, public status: number) {
+  code: string
+  status: number
+  constructor(code: string, message: string, status: number) {
     super(message)
+    this.code = code
+    this.status = status
     this.name = 'ApiError'
   }
 }
@@ -134,6 +138,14 @@ export type PortForwardInput =
   | { sessionId: string; type: 'dynamic'; listenHost: string; listenPort: number; socksUsername?: string; socksPassword?: string }
 export interface SessionLog { name: string; size: number; modTime: string }
 
+function responseError(path: string, status: number, body: unknown) {
+  const detail = isRecord(body) && isRecord(body.error) ? body.error : null
+  const code = typeof detail?.code === 'string' ? detail.code : `http_${status}`
+  const message = typeof detail?.message === 'string' ? detail.message : `请求失败：HTTP ${status}`
+  if (status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event('termdeck:unauthorized'))
+  return new ApiError(code, message, status)
+}
+
 export async function request<T>(path: string, init?: Omit<RequestInit, 'method'> & { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' }, responseType: 'json' | 'blob' = 'json'): Promise<T> {
   let res: Response
   try {
@@ -149,13 +161,9 @@ export async function request<T>(path: string, init?: Omit<RequestInit, 'method'
   if (!res.ok) {
     let body: unknown
     try { body = await res.json() } catch { body = null }
-    const detail = isRecord(body) && isRecord(body.error) ? body.error : null
-    const code = typeof detail?.code === 'string' ? detail.code : `http_${res.status}`
-    const message = typeof detail?.message === 'string' ? detail.message : `请求失败：HTTP ${res.status}`
-    if (res.status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event('termdeck:unauthorized'))
-    throw new ApiError(code, message, res.status)
+    throw responseError(path, res.status, body)
   }
-  if (res.status === 204) return undefined as T
+  if (res.status === 204 || (res.status === 201 && path.endsWith('/mkdir'))) return undefined as T
   if (responseType === 'blob') return await res.blob() as T
   let body: unknown
   try { body = await res.json() } catch { throw new ApiError('invalid_response', '服务器返回了无效响应，请重试', res.status) }
@@ -242,22 +250,6 @@ export const api = {
     list: (sessionId: string, signal?: AbortSignal) => request<{ forwards: PortForward[] }>(`/api/portforwards?sessionId=${encoded(sessionId)}`, { signal }),
     create: (payload: PortForwardInput) => request<PortForward>('/api/portforwards', { method: 'POST', body: json(payload) }),
     stop: (id: string) => request<void>(`/api/portforwards/${encoded(id)}`, { method: 'DELETE' }),
-  },
-  transfers: {
-    upload: async (sessionIdOrForm: string | FormData, remotePath?: string, file?: File) => {
-      let body: FormData
-      if (sessionIdOrForm instanceof FormData) {
-        const upload = sessionIdOrForm.get('file')
-        if (upload && typeof upload !== 'string' && upload.size > 64 * 1024 * 1024) throw new ApiError('invalid', '单文件不能超过 64MB', 422)
-        body = sessionIdOrForm
-      } else {
-        if (file && file.size > 64 * 1024 * 1024) throw new ApiError('invalid', '单文件不能超过 64MB', 422)
-        body = new FormData()
-        body.append('sessionId', sessionIdOrForm); body.append('remotePath', remotePath ?? '')
-        if (file) body.append('file', file)
-      }
-      return request<{ transferId: string }>('/api/transfers/upload', { method: 'POST', body })
-    },
   },
   audit: { list: (limit = 50) => request<{ entries: AuditEntry[] }>(`/api/audit?limit=${encoded(String(limit))}`) },
 }

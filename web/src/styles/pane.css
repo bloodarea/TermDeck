@@ -1,0 +1,99 @@
+/* SFTP 双栏的路径、目录树、详情表和状态行样式。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   树和列表独立滚动，短视口下允许收缩，不影响外层终端的高度计算。 */
+.td-fs {
+  --fs-surface: var(--sftp-path-bg);
+  --fs-strip: var(--sftp-header-bg);
+  --fs-line: var(--sftp-border);
+  --fs-selected: color-mix(in srgb, var(--sftp-active) 23%, var(--fs-surface));
+  --fs-inset: color-mix(in srgb, var(--sftp-text) 44%, var(--fs-strip));
+  --fs-raise: color-mix(in srgb, white 30%, var(--fs-strip));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--fs-surface);
+  color: var(--sftp-text);
+  font: 12px/1.35 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+[data-theme='light'] .td-fs {
+  --fs-surface: #fff;
+  --fs-strip: #f0f0f0;
+  --fs-line: #d7d7d7;
+  --fs-inset: #858585;
+  --fs-raise: #fff;
+  color: #111;
+}
+.td-fs :where(button, input) { font: inherit; color: inherit; }
+.td-fs button { padding: 0; border: 0; border-radius: 0; background: transparent; cursor: default; }
+.td-fs button:disabled { color: var(--sftp-muted); }
+.td-fs :is(button, input, tr, [role='separator']):focus-visible { outline: 1px dotted currentColor; outline-offset: -1px; }
+.td-path { display: flex; flex: 0 0 25px; min-width: 0; align-items: stretch; background: var(--fs-strip); }
+.td-path > label { display: flex; flex: 1; min-width: 0; align-items: center; gap: 5px; padding-left: 3px; white-space: nowrap; }
+.td-path > label > input, .td-find {
+  box-sizing: border-box; min-width: 0; padding: 1px 4px; border: 1px solid var(--fs-inset); border-radius: 0;
+  background: var(--fs-surface); color: inherit; font: inherit;
+}
+.td-path > label > input { flex: 1; height: 100%; border-right: none; }
+.td-path > label > input:disabled, .td-path:has(input:disabled) .td-path-expand { background: var(--fs-strip); color: var(--sftp-muted); }
+.td-path .td-path-expand { display: grid; place-items: center; flex: 0 0 20px; border: 1px solid var(--fs-inset); border-left: none; background: var(--fs-surface); color: var(--sftp-muted); }
+.td-path .td-path-expand:not(:disabled):hover, .td-path-menu button:hover { background: var(--fs-selected); }
+.td-path-menu {
+  position: absolute; inset: 25px 0 auto 0; z-index: 4; display: flex; flex-direction: column; max-height: min(80%, 300px); overflow: auto;
+  border: 1px solid var(--fs-inset); background: var(--fs-surface); box-shadow: 0 4px 10px #0003;
+}
+.td-path-menu button { flex-shrink: 0; overflow: hidden; padding: 3px 6px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.td-path-actions { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--fs-line); background: var(--fs-strip); }
+.td-path-actions label { display: flex; align-items: center; white-space: nowrap; }
+.td-find { flex: 0 0 24px; }
+.td-drop { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 12px; word-break: break-all; border: 2px dashed var(--sftp-active); background: color-mix(in srgb, var(--fs-selected) 90%, transparent); pointer-events: none; }
+.td-pane-error, .td-tree-error { color: color-mix(in srgb, #e83939 76%, var(--sftp-text)); overflow-wrap: anywhere; padding: 3px 5px; }
+.td-pane-error { max-height: 25%; overflow: auto; }
+.td-pane-error button { text-decoration: underline; }
+.td-fs-body { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
+.td-tree-scroll, .td-files { overflow: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: auto; scrollbar-color: var(--fs-inset) var(--fs-strip); }
+.td-tree-scroll { flex: 0 1 40%; }
+.td-tree-resizer { flex: 0 0 7px; box-sizing: border-box; border-block: 1px solid; border-color: var(--fs-line) transparent var(--fs-inset); box-shadow: inset 0 1px var(--fs-raise), inset 0 -1px var(--fs-line); background: var(--fs-strip); cursor: row-resize; touch-action: none; }
+.td-tree-resizer:hover, .td-tree-resizer:focus-visible { background: var(--fs-selected); }
+.td-tree, .td-tree ul { margin: 0; padding: 0; list-style: none; }
+.td-tree { width: max-content; min-width: 100%; padding-left: 4px; box-sizing: border-box; user-select: none; }
+.td-tree ul { padding-left: 19px; }
+.td-tree li { position: relative; }
+.td-tree ul > li::before, .td-tree ul > li::after { content: ''; position: absolute; pointer-events: none; left: -13px; }
+.td-tree ul > li::before { top: -4px; bottom: 0; border-left: 1px dotted var(--fs-inset); }
+.td-tree ul > li:last-child::before { height: 14px; }
+.td-tree ul > li::after { top: 10px; width: 14px; border-top: 1px dotted var(--fs-inset); }
+.td-tree-line, .td-tree .td-tree-name { display: flex; align-items: center; gap: 3px; height: 20px; white-space: nowrap; }
+.td-tree .td-tree-name { padding-inline: 1px 3px; }
+.td-tree .td-tree-name:hover, .td-file-table tbody tr:hover { background: var(--sftp-hover-bg); }
+.td-tree .td-tree-name[aria-current] { background: var(--fs-strip); }
+.td-tree:focus-within .td-tree-name[aria-current], .td-file-table tbody tr[aria-selected='true'] { background: var(--fs-selected); }
+.td-tree .td-tree-toggle, .td-tree-leaf { flex: 0 0 12px; }
+.td-tree .td-tree-toggle { position: relative; z-index: 1; display: grid; place-items: center; height: 12px; padding: 0; border: 1px solid var(--fs-inset); background: var(--fs-surface); line-height: 9px; font-family: monospace; }
+.td-tree .td-tree-toggle:hover { border-color: var(--sftp-active); color: var(--sftp-active); }
+.td-entry-icon { flex: 0 0 16px; width: 16px; height: 16px; color: var(--sftp-muted); }
+.td-files { position: relative; flex: 1 1 0; outline: none; user-select: none; }
+.td-file-table { min-width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; color: inherit; font: inherit; white-space: nowrap; }
+.td-file-table th {
+  position: sticky; z-index: 1; top: 0; box-sizing: border-box; height: 24px; padding: 0; font-weight: 400;
+  background: var(--fs-surface); border-right: 1px solid color-mix(in srgb, var(--fs-line) 70%, transparent);
+}
+.td-file-table th button, .td-file-table td { box-sizing: border-box; padding: 0 5px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.td-file-table th button { display: block; width: 100%; height: 24px; }
+.td-file-table th:nth-child(2) button, .td-file-table td:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
+.td-file-table th button:hover { background: var(--sftp-hover-bg); }
+.td-file-table th:is([aria-sort='ascending'], [aria-sort='descending'])::before {
+  content: ''; position: absolute; left: 50%; top: 2px; width: 5px; height: 5px; border-top: 1px solid var(--sftp-muted); border-left: 1px solid var(--sftp-muted); transform: rotate(45deg); pointer-events: none;
+}
+.td-file-table th[aria-sort='descending']::before { top: 0; transform: rotate(225deg); }
+.td-col-resize { position: absolute; right: -1px; top: 0; bottom: 0; width: 6px; cursor: col-resize; touch-action: none; }
+.td-file-table td { height: 21px; }
+.td-file-table td:first-child { padding-left: 2px; }
+.td-file-table tr[data-diff='missing'] { background: color-mix(in srgb, #e8bd1c 31%, var(--fs-surface)); }
+.td-file-table tr[data-diff='different'] { background: color-mix(in srgb, #ec6767 30%, var(--fs-surface)); }
+.td-entry-name { display: flex; align-items: center; gap: 3px; }
+.td-entry-name > span { overflow: hidden; text-overflow: ellipsis; }
+.td-files-empty { position: sticky; left: 0; padding: 28px 4px 4px; text-align: center; }
+.td-file-status { box-sizing: border-box; flex: 0 0 25px; padding: 3px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-top: 1px solid var(--fs-line); border-bottom: 1px solid var(--fs-raise); background: var(--fs-strip); }

@@ -64,9 +64,19 @@
   transition-timing-function: var(--ease-modal-out);
 }
 
+/* 由触发按钮位置展开：与 SessionModal 共用 lib/modalOrigin.ts 的偏移变量。 */
+.td-dialog.td-dialog-origin {
+  transform: translate(0, 0) scale(1);
+  will-change: transform, opacity;
+}
+.td-dialog-mask.is-closing > .td-dialog.td-dialog-origin {
+  transform: translate(var(--modal-origin-x, 0px), var(--modal-origin-y, 0px)) scale(0.86);
+}
+
 @starting-style {
   .td-dialog-mask { opacity: 0; }
   .td-dialog { opacity: 0; transform: scale(0.96); }
+  .td-dialog.td-dialog-origin { opacity: 0; transform: translate(var(--modal-origin-x, 0px), var(--modal-origin-y, 0px)) scale(0.86); }
 }
 
 .td-dialog-header,

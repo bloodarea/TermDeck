@@ -22,6 +22,7 @@ import (
 
 func (s *Server) Close() error {
 	s.cancel()
+	s.expireUploads(time.Now(), true)
 	if s.inputAudits != nil {
 		s.inputAudits.close()
 	}

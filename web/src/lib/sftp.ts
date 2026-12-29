@@ -4,10 +4,13 @@
 import { request } from './api'
 
 export type SftpSide = 'local' | 'remote'
-export interface FileEntry { name: string; path: string; isDir: boolean; size: number; modTime: string; mode: string; owner?: string; group?: string }
+export interface FileEntry { name: string; path: string; isDir: boolean; symlink?: boolean; size: number; modTime: string; mode: string; owner?: string; group?: string }
 export interface DirectoryResult { path: string; entries: FileEntry[] }
-export type TransferState = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
-export interface TransferProgress { transferId: string; direction?: 'upload' | 'download'; doneBytes: number; totalBytes: number; state: TransferState; error?: string }
+export type TransferState = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'canceled'
+export interface TransferProgress { transferId: string; clientUploadId?: string; resumable?: boolean; direction?: 'upload' | 'download'; doneBytes: number; totalBytes: number; state: TransferState; error?: string }
+export interface UploadInit { sessionId: string; remotePath: string; clientUploadId: string; size: number; fingerprint: string; uploadId?: string }
+export interface UploadAck { uploadId: string; prefixDigest: string; offset: number; size: number; state: 'running' | 'paused' | 'done' | 'canceled' }
+export type UploadCheckpoint = UploadAck & UploadInit
 export interface TransferRecord extends TransferProgress { sessionId?: string; localPath?: string; remotePath?: string; createdAt?: string; updatedAt?: string }
 export interface TransferInput { sessionId: string; direction: 'upload' | 'download'; localPath: string; remotePath: string; overwrite?: boolean }
 export interface DeleteResult { deleted: number; failed: { path: string; error: string }[] }
@@ -16,8 +19,10 @@ export type SftpTransport = <T>(path: string, init?: Parameters<typeof request>[
 export function createSftpApi(transport: SftpTransport = request) {
   const base = (side: SftpSide, sessionId: string) => side === 'local' ? '/api/local' : `/api/sessions/${encodeURIComponent(sessionId)}/sftp`
   const post = <T>(path: string, body: unknown) => transport<T>(path, { method: 'POST', body: JSON.stringify(body) })
+  const upload = '/api/transfers/upload?resume='
+  const action = (id: string, kind: 'pause' | 'resume') => transport<TransferRecord>(`/api/transfers/${encodeURIComponent(id)}/${kind}`, { method: 'POST' })
   return {
-    list: (side: SftpSide, sessionId: string, path: string) => transport<DirectoryResult>(`${base(side, sessionId)}/list?path=${encodeURIComponent(path)}`),
+    list: (side: SftpSide, sessionId: string, path: string, signal?: AbortSignal) => transport<DirectoryResult>(`${base(side, sessionId)}/list?path=${encodeURIComponent(path)}`, signal ? { signal } : undefined),
     mkdir: (side: SftpSide, sessionId: string, path: string) => post<void>(`${base(side, sessionId)}/mkdir`, { path }),
     rename: (side: SftpSide, sessionId: string, from: string, to: string) => post<void>(`${base(side, sessionId)}/rename`, { from, to }),
     copy: (side: SftpSide, sessionId: string, from: string, to: string, recursive = false) => post<{ copied: { from: string; to: string }[] }>(`${base(side, sessionId)}/copy`, { from, to, recursive }),
@@ -28,6 +33,14 @@ export function createSftpApi(transport: SftpTransport = request) {
     createTransfer: (input: TransferInput) => post<{ transferId: string; state: TransferState }>('/api/transfers', input),
     listTransfers: (sessionId: string) => transport<{ transfers: TransferRecord[] }>(`/api/transfers?sessionId=${encodeURIComponent(sessionId)}`),
     cancelTransfer: (id: string) => transport<{ state: TransferState }>(`/api/transfers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    pauseTransfer: (id: string) => action(id, 'pause'),
+    resumeTransfer: (id: string) => action(id, 'resume'),
+    listUploads: (sessionId: string) => transport<{ uploads: UploadCheckpoint[] }>(`${upload}list&sessionId=${encodeURIComponent(sessionId)}`),
+    initUpload: (input: UploadInit) => post<UploadAck>(`${upload}init`, input),
+    sendChunk: (id: string, offset: number, body: Blob, signal: AbortSignal) => transport<UploadAck>(
+      `${upload}chunk&uploadId=${encodeURIComponent(id)}&offset=${offset}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body, signal }),
+    controlUpload: (id: string, kind: 'pause' | 'cancel') => transport<UploadAck>(`${upload}${kind}&uploadId=${encodeURIComponent(id)}`, { method: 'POST' }),
   }
 }
 export const sftpApi = createSftpApi()

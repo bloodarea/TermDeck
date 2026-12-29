@@ -62,9 +62,9 @@ TermDeck puts those pieces behind one login: sessions are grouped and searchable
 
 **File transfer**
 
-- A two-pane SFTP tab attached to the same connection: local on the left, remote on the right.
-- Upload, download, rename, copy, delete, create folder; drag between panes.
-- A transfer panel with progress and cancel, two transfers per session at a time, with path checks that refuse to escape the chosen local folder.
+- Browse local and remote directory trees side by side over the existing SSH session. Filter by name, compare sizes of matching files, or navigate both panes together.
+- Choose files in the browser or enter a path under the engine’s configured local root. Preview a file or a whole directory tree and confirm the remote destination before uploading by path.
+- Pause and resume uploads and downloads in the queue. Browser uploads send large disk images in 4 MiB chunks. After a page reload, reselect the original file to resume within 24 hours of the last activity, provided the engine has stayed running.
 
 ![Two-pane SFTP file manager: local folder on the left, remote server on the right](docs/assets/screenshots/sftp.png)
 *SFTP opens as a second tab of the connection you already have — no second login.*
@@ -170,7 +170,7 @@ Detailed documents are written in Chinese; the README is the English entry point
 
 ## Status
 
-The current version is **0.2.0-alpha.3**: usable day to day, but still an alpha. Known limits, all of them deliberate:
+The current version is **0.3.0-alpha.1**: usable day to day, but still an alpha. Known limits, all of them deliberate:
 
 - Windows-first. The distributable package is Windows x64; the local terminal and the convenience vault mode rely on Windows facilities.
 - One administrator account. There is no multi-user mode or per-user permission model yet.

@@ -1,0 +1,55 @@
+/* 文件传输工作区的紧凑工具栏与可调分区。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
+   颜色只影响文件工作区，保留独立主题。 */
+.sftp-panel.sf-work {
+  --strip: var(--sftp-header-bg); --sheet: var(--sftp-path-bg); --ridge: color-mix(in srgb, var(--sftp-text) 46%, var(--strip));
+  --shine: color-mix(in srgb, var(--strip) 78%, white);
+  flex-direction: column; gap: 0; padding: 0; background: var(--strip); overflow: hidden;
+  font: 12px/1.4 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+[data-theme='light'] .sf-work { --strip: #efefef; --sheet: white; --shine: white; --ridge: #777; color: #111; }
+.sf-tools, .sf-sites, .sf-tools button, .sf-filter, .sf-status, .sf-find header, .sf-find form { display: flex; align-items: center; }
+.sf-tools { flex: none; min-height: 28px; border-bottom: 1px solid var(--ridge); overflow-x: auto; scrollbar-width: thin; }
+.sf-tools :where(button:not(dialog *)), .sf-sites { position: relative; flex: none; width: 27px; height: 26px; justify-content: center; box-sizing: border-box; border: 1px solid transparent; border-radius: 2px; color: inherit; background: transparent; padding: 0; }
+.sf-upload > button { width: auto; padding-inline: 3px; white-space: nowrap; gap: 3px; font: inherit; }
+.sf-pickers { display: flex; align-items: center; }
+.sf-picker-error { position: fixed; inset: auto 12px 40px auto; z-index: 1001; display: flex; align-items: center; max-width: min(460px,90vw); overflow-wrap: anywhere; padding: 6px 10px; color: var(--sftp-text); background: var(--sheet); border: 1px solid #c25748; box-shadow: 0 4px 12px #0002; }
+.sf-upload [role=menu] { position: fixed; z-index: 1000; background: var(--sheet); padding: 3px; border: 1px solid var(--ridge); box-shadow: 0 3px 12px #0003; }
+.sf-upload [role=menu] button { justify-content: start; width: 100%; padding-inline: 10px; font: inherit; }
+.sf-path-dialog { margin: auto; }
+.sf-path-dialog p { margin-block: 8px; overflow-wrap: anywhere; }
+.sf-path-dialog code, .sf-path-dialog > div { user-select: text; }
+.sf-path-dialog p[role=alert] { color: var(--sftp-link); }
+.sf-path-dialog > div { padding: 5px; line-height: 1.7; overflow-wrap: anywhere; }
+.sf-tools button:disabled { opacity: .36; filter: grayscale(1); }
+.sf-tools button[aria-pressed=true] { background: color-mix(in srgb, #64b9ff 24%, var(--strip)); border-color: #98bddd; }
+.sf-tools button:enabled:hover, .sf-sites:hover, .sf-sites:focus-within { background: color-mix(in srgb, #64b9ff 39%, var(--strip)); border-color: #4c9ad7; }
+.sf-tools button:active:enabled { transform: translateY(1px); }
+.sf-tools i { flex: none; margin: 0 3px; height: 22px; border-left: 1px solid var(--ridge); border-right: 1px solid var(--shine); }
+.sf-sites { width: 45px; gap: 7px; }
+.sf-sites select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+.sf-log { overflow: auto; white-space: pre; flex: 0 1 auto; min-height: 20px; background: var(--sheet); padding: 1px 4px; line-height: 18px; user-select: text; }
+.sf-log span { color: var(--sftp-muted); }
+.sf-log .error, .sf-log .error span { color: #fb8383; }
+[data-theme='light'] .sf-log .error, [data-theme='light'] .sf-log .error span { color: #ae1515; }
+.sf-divider { background: var(--strip); touch-action: none; box-sizing: border-box; user-select: none; }
+.sf-divider[aria-orientation=horizontal] { flex: none; height: 6px; border-top: 1px solid var(--shine); border-bottom: 2px solid var(--ridge); cursor: row-resize; }
+.sf-divider[aria-orientation=vertical] { border-inline: 1px solid var(--ridge); cursor: col-resize; }
+.sf-divider:is(:hover,:focus-visible) { background: var(--sftp-active); }
+.sf-pair { flex: 1 0 125px; display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.sf-transfers { display: flex; flex: 0 1 auto; min-height: 63px; overflow: hidden; }
+.sf-status { flex: 0 0 23px; gap: 5px; padding: 0 5px; border-top: 1px solid var(--sftp-border); white-space: nowrap; overflow: hidden; }
+.sf-status span:last-of-type { margin-left: auto; padding: 0 16px; border-inline: 1px solid var(--sftp-border); }
+.sf-status i { flex: none; width: 9px; height: 9px; border: 1px solid #555; background: linear-gradient(#fff,#777 70%,#151515); border-radius: 50%; }
+.sf-status i.download { background: #33cd55; }
+.sf-status i.upload { background: #328cff; }
+.sf-find { width: min(560px, 85vw); color: var(--sftp-text); background: var(--strip); padding: 10px; border: 1px solid var(--ridge); box-shadow: 0 8px 40px #0004; font-size: 13px; }
+.sf-find::backdrop { background: #0003; }
+.sf-find header { justify-content: space-between; font-weight: 600; margin-bottom: 10px; }
+.sf-find form, .sf-filter { gap: 5px; }
+.sf-filter { padding: 3px; }
+.sf-find :is(button,input,select), .sf-filter :is(button,input) { background: var(--sheet); color: inherit; padding: 3px 7px; font: inherit; border: 1px solid var(--sftp-border); }
+.sf-find input, .sf-filter input { min-width: 0; flex: 1; }
+.sf-find > div { background: var(--sheet); height: 32vh; overflow: auto; }
+.sf-find > div button { display: block; width: 100%; text-align: left; border: 0; overflow-wrap: anywhere; }
+.sf-find button:hover { background: var(--sftp-hover-bg); }

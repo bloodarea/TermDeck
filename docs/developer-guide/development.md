@@ -1,7 +1,7 @@
 # TermDeck 开发指南
 
 > **文档语言：中文**
-> 适用版本：0.1.0-alpha.3
+> 适用版本：0.3.0-alpha.1
 > 面向读者：第一次把本仓库跑起来、准备提 PR 的贡献者。命令全部来自仓库里的 `scripts/*.ps1`、`go.mod`、`web/package.json`，没有写仓库里不存在的脚本。
 
 ---
@@ -288,7 +288,7 @@ Go 包注释写在 `package xxx` 之前（`// Package api owns HTTP routing...`�
 ### 6.3 界面文案与状态
 
 - 所有界面文案走 `web/src/lib/i18n.ts` 的 `useT()`，新增文案要在 `dictionary` 里同时给 `zh-CN` 与 `en-US`。中文键兼作缺键回退。
-- 连接状态统一用 `connecting` / `connected` / `disconnected`（后端 `terminal.State`，前端 `TerminalState`），传引用 `queued` / `running` / `done` / `failed` / `canceled`（`internal/transfer`）。新增状态要同时改前后端与展示。
+- 连接状态统一用 `connecting` / `connected` / `disconnected`（后端 `terminal.State`，前端 `TerminalState`），传输用 `queued` / `running` / `paused` / `done` / `failed` / `canceled`（`internal/transfer`）。新增状态要同时改前后端与展示。
 
 ### 6.4 文档分区与提交纪律
 
@@ -311,7 +311,7 @@ Go 包注释写在 `package xxx` 之前（`// Package api owns HTTP routing...`�
 | 保险库锁着 | 相关接口返回 `423 vault_locked` | 需本机解锁（`convenience` 模式启动自动解）或用管理员恢复码；代码里没有退回明文的降级路径 |
 | 每次重启都要重新登录 | 刷新/重启后 401 | 启动时 `InvalidateAllAuthSessions` 主动作废全部登录态，登录态 12 小时 TTL |
 | 改了后端端口，前端 502/代理失败 | Vite 代理打不到后端 | `web/vite.config.ts` 的 `backend` 与 `config.Default().Listen` 是两处硬编码，必须同步 |
-| 上传大文件被拒 | `413 文件不能超过64MB` | 浏览器侧预检 64 MiB，服务端 `transfer.UploadLimit` 同样 64 MiB，HTTP 层 `MaxBytesReader` 是 64 MiB + 64 KiB |
+| 上传大文件被拒 | 浏览器提示文件过大或 HTTP `413` | 确认前端资源和引擎均已更新，检查代理的请求体限制。网页发送 `POST /api/transfers/upload?resume=chunk` 时每块最多 4 MiB；旧单次 multipart 入口已移除，不带 `resume` 返回 404 |
 | 写大文本被拒 | `422 文件参数无效或文本超过 1MB` | SFTP/本地文本读写上限 `sftp.TextLimit = 1 MiB`；请求体上限 6 MiB + 4 KiB 是给 JSON 转义留的余量 |
 | WebSocket 一发大包就断 | 连接被关闭、无错误提示 | 单条终端消息上限 1 MiB（`terminal.MaxMessageSize`），前后端都校验；输入队列满会直接断连而不是丢输入 |
 | 监听非回环后仍无 HTTPS | 启动日志 Warn，功能正常但不安全 | 代码只 Warn 不阻止；公网部署需自行在反向代理上做 TLS，Cookie 的 `Secure` 依据实际 TLS 连接判断 |

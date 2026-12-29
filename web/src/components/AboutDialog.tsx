@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { shortcutSpecs } from '../lib/shortcuts'
 import Logo from './Logo'
 import { IconClose } from '../icons'
+import { originStyle, type ModalOrigin } from '../lib/modalOrigin'
 import '../styles/dialogs.css'
 
 export type DialogProps = {
@@ -24,11 +25,12 @@ type DialogFrameProps = DialogProps & {
   title: string
   children: ReactNode
   footer?: ReactNode
+  origin?: ModalOrigin
 }
 
 const focusableSelector = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
-export function TitlebarDialog({ open, onClose, id, title, children, footer }: DialogFrameProps) {
+export function TitlebarDialog({ open, onClose, id, title, children, footer, origin }: DialogFrameProps) {
   const t = useT()
   const [isMounted, setIsMounted] = useState(open)
   // Keep the portal alive for CSS exit transitions; reopening cancels stale removal.
@@ -99,7 +101,7 @@ export function TitlebarDialog({ open, onClose, id, title, children, footer }: D
     <div inert={!open} className={`td-dialog-mask${open ? '' : ' is-closing'}`} data-testid={`${id}-backdrop`} onClick={(event) => {
       if (event.target === event.currentTarget) onClose()
     }}>
-      <section ref={dialogRef} className="td-dialog" role="dialog" aria-modal="true"
+      <section ref={dialogRef} className={`td-dialog${origin ? ' td-dialog-origin' : ''}`} style={origin ? originStyle(origin) : undefined} role="dialog" aria-modal="true"
         aria-labelledby={`${id}-title`} data-testid={id} tabIndex={-1}>
         <div className="td-dialog-header">
           <h2 id={`${id}-title`}>{title}</h2>

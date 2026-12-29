@@ -20,6 +20,7 @@ import { ApiError, errorMessage } from '../lib/api'
 import { tdToast } from '../lib/toast'
 import { useNavigate } from 'react-router-dom'
 import { useT } from '../lib/i18n'
+import { retainSessionSftpStore } from '../sftp/sftpStore'
 
 const SIDEBAR_MIN = 180
 const SIDEBAR_MAX = 420
@@ -59,6 +60,12 @@ export default function AppShell() {
   const [collapsed, setCollapsed] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT)
   const [dragging, setDragging] = useState(false)
+  // 标签仍在后台时保留 SFTP 会话 store，保证本机分块上传和原生下载不因切换标签被中断。
+  const tabSessionKey = Array.from(new Set(tabs.map(tab => tab.sessionId))).join('\0')
+  useEffect(() => {
+    const releases = tabSessionKey ? tabSessionKey.split('\0').map(sessionId => retainSessionSftpStore(sessionId)) : []
+    return () => { releases.forEach(release => release()) }
+  }, [tabSessionKey])
 
   // Alt+Shift+B 走事件而不是全局 DOM 查询，折叠状态仍由 AppShell 独占。
   useEffect(() => {

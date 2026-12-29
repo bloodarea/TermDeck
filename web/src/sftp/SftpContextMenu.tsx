@@ -1,16 +1,19 @@
 // SFTP 本地、远程文件与空白区的右键菜单。
 // 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
-// Portal 避免表格裁切；打开与刷新交由宿主双栏，其他操作使用独立 store。
+// 传输使用打开菜单时的选区快照，交给双栏共享队列。其他文件操作只作用于右键行。
 import { useT } from '../lib/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSftpContext } from './sftpStore'
 import type { SftpEntry, SftpSide, SftpDialogKind } from './sftpStore'
+import type { SftpTransferHandler } from './SftpPane'
 import '../styles/sftp-menu.css'
 
 export interface SftpContextMenuProps {
   side: SftpSide
   entry: SftpEntry | null
+  selection: SftpEntry[]
+  onTransfer?: SftpTransferHandler
   x: number
   y: number
   onClose: () => void
@@ -19,7 +22,7 @@ export interface SftpContextMenuProps {
   onError?: (error: unknown) => void
 }
 
-export default function SftpContextMenu({ side, entry, x, y, onClose, onOpen, onRefresh, onError }: SftpContextMenuProps) {
+export default function SftpContextMenu({ side, entry, selection, onTransfer, x, y, onClose, onOpen, onRefresh, onError }: SftpContextMenuProps) {
   const t = useT()
   const useSftpStore = useSftpContext()
   const menu = useRef<HTMLDivElement>(null)
@@ -53,12 +56,13 @@ export default function SftpContextMenu({ side, entry, x, y, onClose, onOpen, on
   }, [])
   const dialog = (kind: SftpDialogKind) => useSftpStore.getState().openDialog(kind, side, entry)
   const parent = entry?.name === '..'
+  const transferLabel = t(side === 'local' ? '上传到远程' : '下载到本地') + (selection.length > 1 ? ` (${selection.length})` : '')
   const actions: { id: string; text: string; run: () => void | Promise<void>; disabled?: boolean; separator?: boolean; danger?: boolean }[] = [
     ...(entry ? [{ id: 'open', text: t("打开"), run: () => onOpen?.(entry) }] : []),
     { id: 'new-folder', text: t("新建文件夹"), run: () => dialog('new-folder'), separator: !!entry },
     { id: 'new-file', text: t("新建文件"), run: () => dialog('new-file') },
     ...(entry ? [
-      { id: 'transfer', text: side === 'local' ? t("上传到远程") : t("下载到本地"), run: () => side === 'local' ? useSftpStore.getState().upload(entry) : useSftpStore.getState().download(entry), disabled: parent, separator: true },
+      { id: 'transfer', text: transferLabel, run: () => onTransfer?.(side, selection), disabled: parent || !selection.length || !onTransfer, separator: true },
       { id: 'copy', text: t("复制"), run: () => useSftpStore.getState().copy(side, entry), disabled: parent },
       { id: 'rename', text: t("重命名"), run: () => dialog('rename'), disabled: parent, separator: true },
       { id: 'delete', text: t("删除"), run: () => dialog('delete'), disabled: parent, danger: true },

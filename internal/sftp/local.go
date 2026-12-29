@@ -218,3 +218,36 @@ func (l *Local) Discard(part string) error {
 	}
 	return l.root.Remove(part)
 }
+
+// CleanupStaging removes crash leftovers from the reserved transfer staging directory.
+// The directory is hidden from every public local listing and serves no other purpose.
+func (l *Local) CleanupStaging() error {
+	fi, e := l.root.Lstat(".tmp")
+	if os.IsNotExist(e) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	if !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return nil
+	}
+	f, e := l.root.Open(".tmp")
+	if e != nil {
+		return e
+	}
+	entries, readErr := f.Readdir(-1)
+	closeErr := f.Close()
+	if readErr != nil {
+		return readErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	for _, entry := range entries {
+		if entry.Mode().IsRegular() {
+			_ = l.root.Remove(".tmp/" + entry.Name())
+		}
+	}
+	return nil
+}

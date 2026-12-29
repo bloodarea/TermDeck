@@ -17,6 +17,11 @@ export interface SftpState {
   loading: Record<SftpSide, boolean>; errors: Record<SftpSide, string | null>; transferError: string | null
   clipboard: { side: SftpSide; entry: SftpEntry; sessionId: string } | null
   transfers: TransferTask[]; transferPanelOpen: boolean; dialog: SftpDialogRequest | null
+  compare: boolean; anchors: Record<SftpSide, string> | null
+  transferPreviewOpen: boolean
+  enqueue?: (side: SftpSide, entries: SftpEntry[]) => void
+  detached: boolean
+  detach: () => void
   initialize: (sessionId: string) => Promise<void>
   refresh: (side: SftpSide) => Promise<void>; navigate: (side: SftpSide, path: string) => Promise<void>
   createFolder: (side: SftpSide, name: string) => Promise<void>; createFile: (side: SftpSide, name: string) => Promise<void>
@@ -47,11 +52,12 @@ export function sftpNameError(name: string, entries: SftpEntry[], oldName?: stri
   if (entries.some((entry) => entry.name === value && entry.name !== oldName)) return '同名文件或文件夹已存在'
   return null
 }
-const fromEntry = (entry: FileEntry): SftpEntry => ({ name: entry.name, path: entry.path, type: entry.isDir ? 'folder' : 'file', size: entry.size, modified: entry.modTime, perms: entry.mode, owner: entry.owner, group: entry.group })
+export const fromEntry = (entry: FileEntry): SftpEntry => ({ name: entry.name, path: entry.path, type: entry.symlink ? 'link' : entry.isDir ? 'folder' : 'file', size: entry.size, modified: entry.modTime, perms: entry.mode, owner: entry.owner, group: entry.group })
 const asTask = (record: TransferRecord): TransferTask => ({ ...record, id: record.transferId, name: (record.remotePath || record.localPath || record.transferId).split('/').pop() || record.transferId, progress: record.totalBytes > 0 ? Math.min(100, Math.floor(record.doneBytes / record.totalBytes * 100)) : record.state === 'done' ? 100 : 0, status: record.state })
 export function mergeTransfer(tasks: TransferTask[], progress: TransferProgress | TransferRecord): TransferTask[] {
   const previous = tasks.find((task) => task.transferId === progress.transferId)
-  const next = asTask({ ...previous, ...progress })
+  if (previous?.state === 'done' && progress.state !== 'done') return tasks
+  const next = asTask({ ...previous, ...progress, error: progress.error })
   return previous ? tasks.map((task) => task.transferId === progress.transferId ? next : task) : [...tasks, next]
 }
 export function createSftpStore(client: SftpApi = sftpApi) {
@@ -68,6 +74,8 @@ export function createSftpStore(client: SftpApi = sftpApi) {
       if (owner === get().sessionId) await get().refresh(side)
     }
     const transfer = async (direction: 'upload' | 'download', entry: SftpEntry) => {
+      if (get().detached) throw new Error('远程站点未连接')
+      if (get().enqueue) return get().enqueue!(direction === 'upload' ? 'local' : 'remote', [entry])
       const owner = epoch
       set({ transferError: null, transferPanelOpen: true })
       try {
@@ -84,15 +92,20 @@ export function createSftpStore(client: SftpApi = sftpApi) {
     return {
       sessionId: '', localPath: '.', remotePath: '/', localEntries: [], remoteEntries: [],
       loading: { local: false, remote: false }, errors: { local: null, remote: null }, transferError: null,
-      clipboard: null, transfers: [], transferPanelOpen: false, dialog: null,
+      clipboard: null, transfers: [], transferPanelOpen: true, transferPreviewOpen: false, dialog: null, detached: false, compare: false, anchors: null,
+      detach: () => {
+        ++requests.remote
+        set({ detached: true, remoteEntries: [], clipboard: null, dialog: null, compare: false, anchors: null, transferPreviewOpen: false, loading: { ...get().loading, remote: false }, errors: { ...get().errors, remote: null } })
+      },
       initialize: async (sessionId) => {
         if (get().sessionId === sessionId) return
         ++epoch; ++requests.local; ++requests.remote; ++transferRevision; taskRevisions.clear()
-        set({ sessionId, localPath: '.', remotePath: '/', localEntries: [], remoteEntries: [], transfers: [], clipboard: null, dialog: null, errors: { local: null, remote: null }, transferError: null, loading: { local: false, remote: false } })
+        set({ sessionId, detached: false, localPath: '.', remotePath: '/', localEntries: [], remoteEntries: [], transfers: [], clipboard: null, dialog: null, compare: false, anchors: null, transferPreviewOpen: false, errors: { local: null, remote: null }, transferError: null, loading: { local: false, remote: false } })
         if (sessionId) await Promise.all([get().refresh('local'), get().refresh('remote'), get().refreshTransfers()])
       },
       refresh: async (side) => get().navigate(side, currentPath(side)),
       navigate: async (side, path) => {
+        if (side === 'remote' && get().detached) return
         const owner = epoch; const request = ++requests[side]
         set({ loading: { ...get().loading, [side]: true }, errors: { ...get().errors, [side]: null } })
         try {
@@ -128,7 +141,7 @@ export function createSftpStore(client: SftpApi = sftpApi) {
         const clip = get().clipboard
         if (!clip) return
         if (clip.sessionId !== get().sessionId) throw new Error('会话已切换，请重新复制')
-        if (side !== clip.side) return transfer(side === 'remote' ? 'upload' : 'download', clip.entry)
+        if (side !== clip.side) return side === 'remote' ? get().upload(clip.entry) : get().download(clip.entry)
         const entries = side === 'local' ? get().localEntries : get().remoteEntries
         let name = clip.entry.name; let suffix = 1
         while (entries.some((entry) => entry.name === name)) name = `${clip.entry.name} (副本${suffix++ === 1 ? '' : ` ${suffix - 1}`})`
@@ -184,12 +197,19 @@ export const SftpStoreContext = createContext<SftpStore | null>(null)
 export const useSftpContext = () => useContext(SftpStoreContext) ?? useSftpStore
 const sessionStores = new Map<string, SftpStore>()
 const sessionReferences = new Map<string, number>()
+const storeCleanups = new WeakMap<SftpStore, Set<() => void>>()
 let activeStore: SftpStore | null = null
 let stopMirror: (() => void) | undefined
 export function getSessionSftpStore(sessionId: string): SftpStore {
   let store = sessionStores.get(sessionId)
   if (!store) { store = createSftpStore(); sessionStores.set(sessionId, store) }
   return store
+}
+export function onSessionSftpStoreDispose(store: SftpStore, cleanup: () => void) {
+  const callbacks = storeCleanups.get(store) ?? new Set<() => void>()
+  callbacks.add(cleanup)
+  storeCleanups.set(store, callbacks)
+  return () => { callbacks.delete(cleanup) }
 }
 export function retainSessionSftpStore(sessionId: string) {
   sessionReferences.set(sessionId, (sessionReferences.get(sessionId) ?? 0) + 1)
@@ -201,7 +221,11 @@ export function retainSessionSftpStore(sessionId: string) {
     queueMicrotask(() => {
       if (sessionReferences.has(sessionId)) return
       const store = sessionStores.get(sessionId)
-      if (store) void store.getState().initialize('')
+      if (store) {
+        storeCleanups.get(store)?.forEach(cleanup => cleanup())
+        storeCleanups.delete(store)
+        void store.getState().initialize('')
+      }
       if (activeStore === store) { stopMirror?.(); stopMirror = undefined; activeStore = null; useSftpStore.setState(createSftpStore().getState()) }
       sessionStores.delete(sessionId)
     })
@@ -216,7 +240,7 @@ export function activateSftpStore(store: SftpStore) {
 const unsubscribe = terminalSocket.subscribeGlobal((message) => {
   if (message.type !== 'transfer.progress') return
   const progress = message.payload as TransferProgress
-  if (!progress || typeof progress.transferId !== 'string' || !['queued', 'running', 'done', 'failed', 'canceled'].includes(progress.state) || !Number.isFinite(progress.doneBytes) || !Number.isFinite(progress.totalBytes) || progress.doneBytes < 0 || progress.totalBytes < 0) return
+  if (!progress || typeof progress.transferId !== 'string' || !['queued', 'running', 'paused', 'done', 'failed', 'canceled'].includes(progress.state) || !Number.isFinite(progress.doneBytes) || !Number.isFinite(progress.totalBytes) || progress.doneBytes < 0 || progress.totalBytes < 0) return
   for (const store of sessionStores.values()) store.getState().applyProgress(progress, message.sessionId)
 })
 if (import.meta.hot) import.meta.hot.dispose(() => { unsubscribe(); stopMirror?.() })
