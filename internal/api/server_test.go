@@ -50,6 +50,12 @@ func TestHTTPBusinessChain(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(cfg.WebDist, "index.html"), []byte("SPA marker"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err = os.MkdirAll(filepath.Join(cfg.WebDist, "assets"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(cfg.WebDist, "assets", "index-abc123.js"), []byte("console.log(1)"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	handler := New(cfg, session.NewSQLiteRepo(st, v), a, st, logger).Handler()
 	call := func(method, path, body string, cookie *http.Cookie, code int) *httptest.ResponseRecorder {
@@ -157,6 +163,16 @@ func TestHTTPBusinessChain(t *testing.T) {
 	spa := call("GET", "/some/client/route", "", nil, 200)
 	if spa.Body.String() != "SPA marker" {
 		t.Fatal(spa.Body.String())
+	}
+	// 自动更新只替换 app/：入口不能被缓存，否则普通刷新仍吃旧版本；带哈希的产物相反要长缓存。
+	if got := spa.Header().Get("Cache-Control"); !strings.Contains(got, "no-cache") {
+		t.Fatalf("SPA 回退必须禁用强缓存：%q", got)
+	}
+	if got := call("GET", "/", "", nil, 200).Header().Get("Cache-Control"); !strings.Contains(got, "no-cache") {
+		t.Fatalf("入口 index.html 必须禁用强缓存：%q", got)
+	}
+	if got := call("GET", "/assets/index-abc123.js", "", nil, 200).Header().Get("Cache-Control"); !strings.Contains(got, "immutable") {
+		t.Fatalf("带哈希的静态产物应可长期缓存：%q", got)
 	}
 	if err = st.Close(); err != nil {
 		t.Fatal(err)

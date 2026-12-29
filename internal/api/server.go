@@ -28,7 +28,7 @@ import (
 	"termdeck/internal/vault"
 )
 
-const Version = "0.3.0-alpha.1"
+const Version = "0.3.0-alpha.2"
 
 type Server struct {
 	cfg         config.Config
@@ -259,8 +259,16 @@ func (s *Server) staticHandler() http.Handler {
 		if dist != "" && fileExists(index) {
 			p := filepath.Join(dist, filepath.FromSlash(strings.TrimPrefix(filepath.Clean("/"+r.URL.Path), "/")))
 			if !fileExists(p) {
+				// index.html 必须每次协商：升级只换 app/ 下的文件，缓存住它就会继续引用旧的哈希资源。
+				w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 				http.ServeFile(w, r, index)
 				return
+			}
+			// 构建产物文件名带内容哈希，可长时间缓存；其余静态文件仍要求协商。
+			if strings.HasPrefix(filepath.ToSlash(r.URL.Path), "/assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 			}
 			http.FileServer(http.Dir(dist)).ServeHTTP(w, r)
 			return

@@ -21,6 +21,16 @@ export function EntryIcon({ type }: { type: SftpEntry['type'] }) {
   </svg>
 }
 
+// 展开/折叠图标：原来用等宽字体画 + / −，字形随平台与字号变、笔画不匀且偏小。
+// 这里整枚用矢量重绘：圆角描边方框标出可点范围，内部加减号为圆头笔画，几何固定不随字体漂移。
+function ToggleIcon({ expanded }: { expanded: boolean }) {
+  return <svg className="td-tree-toggle-icon" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+    <rect className="td-tree-toggle-frame" x="1" y="1" width="12" height="12" rx="2.75" />
+    <path className="td-tree-toggle-glyph" d="M4.4 7h5.2" />
+    {!expanded && <path className="td-tree-toggle-glyph" d="M7 4.4v5.2" />}
+  </svg>
+}
+
 type Folder = Pick<SftpEntry, 'name' | 'path'>
 interface TreeProps {
   pane: SftpSide
@@ -84,7 +94,7 @@ function Branch(props: BranchProps) {
   return <li role="treeitem" aria-expanded={canExpand ? expanded : undefined} aria-selected={current}>
     <div className="td-tree-line">
       {canExpand ? <button type="button" className="td-tree-toggle" data-testid={`sftp-tree-toggle-${id}`} aria-expanded={expanded}
-        aria-label={`${t(expanded ? '折叠' : '展开')} ${folder.name}`} onClick={toggle}>{expanded ? '−' : '+'}</button> : <span className="td-tree-leaf" />}
+        aria-label={`${t(expanded ? '折叠' : '展开')} ${folder.name}`} onClick={toggle}><ToggleIcon expanded={expanded} /></button> : <span className="td-tree-leaf" />}
       <button ref={label} type="button" className="td-tree-name" data-testid={`sftp-tree-folder-${id}`} title={folder.path}
         draggable={!!sessionId && depth > 0} onDragEnd={endDrag}
         onDragStart={event => {

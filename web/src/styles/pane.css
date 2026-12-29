@@ -70,9 +70,15 @@
 .td-tree .td-tree-name:hover, .td-file-table tbody tr:hover { background: var(--sftp-hover-bg); }
 .td-tree .td-tree-name[aria-current] { background: var(--fs-strip); }
 .td-tree:focus-within .td-tree-name[aria-current], .td-file-table tbody tr[aria-selected='true'] { background: var(--fs-selected); }
-.td-tree .td-tree-toggle, .td-tree-leaf { flex: 0 0 12px; }
-.td-tree .td-tree-toggle { position: relative; z-index: 1; display: grid; place-items: center; height: 12px; padding: 0; border: 1px solid var(--fs-inset); background: var(--fs-surface); line-height: 9px; font-family: monospace; }
-.td-tree .td-tree-toggle:hover { border-color: var(--sftp-active); color: var(--sftp-active); }
+.td-tree .td-tree-toggle, .td-tree-leaf { flex: 0 0 14px; }
+.td-tree .td-tree-line { position: relative; z-index: 1; }
+.td-tree .td-tree-toggle { position: relative; z-index: 1; display: grid; place-items: center; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 3px; background: var(--sftp-path-bg); color: var(--sftp-muted); }
+.td-tree-toggle-icon { display: block; width: 14px; height: 14px; }
+/* 方框只描边不填充，深浅两种主题下都不会把加减号压成一团色块。 */
+.td-tree-toggle-frame { fill: none; stroke: currentColor; stroke-opacity: .55; stroke-width: 1; }
+.td-tree-toggle-glyph { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.td-tree .td-tree-toggle:hover, .td-tree .td-tree-toggle:focus-visible { color: var(--sftp-active); background: var(--sftp-hover-bg); outline: none; }
+.td-tree .td-tree-toggle:hover .td-tree-toggle-frame, .td-tree .td-tree-toggle:focus-visible .td-tree-toggle-frame { stroke-opacity: 1; }
 .td-entry-icon { flex: 0 0 16px; width: 16px; height: 16px; color: var(--sftp-muted); }
 .td-files { position: relative; flex: 1 1 0; outline: none; user-select: none; }
 .td-file-table { min-width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; color: inherit; font: inherit; white-space: nowrap; }
