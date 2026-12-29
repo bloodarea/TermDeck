@@ -117,7 +117,7 @@ func (m *Manager) openCheckpoint(j *job, src io.ReadCloser, fs sftp.FileSystem, 
 	if err != nil {
 		return nil, err
 	}
-	if size < j.DoneBytes || size-j.DoneBytes > 64<<10 {
+	if size < j.DoneBytes || size-j.DoneBytes > maxTransferWindow {
 		return nil, sftp.ErrConflict
 	}
 	if err := cp.check(j.ctx, r, j.DoneBytes); err != nil {

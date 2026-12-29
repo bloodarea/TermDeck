@@ -99,7 +99,9 @@ func TestCheckpointRecovery(t *testing.T) {
 				if direction == "download" {
 					src, dst = dst, src
 				}
-				payload := bytes.Repeat([]byte("0123456789文件内容"), 15017)
+				// Keep the payload larger than the dynamic 2 MiB transfer window so
+				// the fake writer can fail in a second buffer.
+				payload := bytes.Repeat([]byte("0123456789文件内容"), 100000)
 				if err := os.WriteFile(src, payload, 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -117,7 +119,8 @@ func TestCheckpointRecovery(t *testing.T) {
 					t.Fatal("copy stalled")
 				}
 				paused, err := m.Get(job.ID)
-				if err != nil || paused.State != "paused" || paused.Error == "" || paused.DoneBytes != 65536 {
+				firstBuffer := int64(transferBufferSize(int64(len(payload))))
+				if err != nil || paused.State != "paused" || paused.Error == "" || paused.DoneBytes != firstBuffer {
 					t.Fatal(paused, err)
 				}
 				if _, err = os.Stat(dst); !os.IsNotExist(err) {

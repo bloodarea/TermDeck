@@ -281,7 +281,9 @@ func (m *Manager) Client(ctx context.Context, id string) (*Remote, error) {
 		m.hub.Release(id, old.transport)
 		delete(m.clients, id)
 	}
-	sc, e := psftp.NewClient(c)
+	// Concurrent writes let a single large Write() overlap multiple SFTP
+	// packet round trips; sequential writes cap throughput at one packet per RTT.
+	sc, e := psftp.NewClient(c, psftp.UseConcurrentWrites(true))
 	if e != nil {
 		m.hub.Release(id, c)
 		return nil, e

@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../lib/i18n'
+import { formatBytes1024, formatSpeed } from '../lib/bytes'
 import { IconDelete, IconTransferPreview } from '../icons'
 import type { SftpStore } from './sftpStore'
 import { isActive } from './uploadQueue'
@@ -12,7 +13,6 @@ import { sftpTransferPreview } from './sftpStatus'
 import './transfer-preview.css'
 
 const stateLabels = { queued: '等待中', running: '传输中', paused: '已暂停', done: '已完成', failed: '失败', canceled: '已取消' }
-const numbers = new Intl.NumberFormat()
 function PlayIcon() {
   return <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2v8l7-4z" fill="currentColor" /></svg>
 }
@@ -99,9 +99,11 @@ export default function TransferQueuePreview({ store, onOpenQueue }: { store: Sf
           <span className={`direction ${upload ? 'upload' : 'download'}`} title={t(upload ? '上传' : '下载')} aria-label={t(upload ? '上传' : '下载')}>{upload ? '↑' : '↓'}</span>
           <div className="pane-transfer-preview-info">
             <div className="pane-transfer-preview-head"><span className="pane-transfer-preview-name" title={task.name}>{task.name}</span><span className="pane-transfer-preview-state">{t(stateLabels[task.state])}</span></div>
-            <div className="pane-transfer-preview-progress" title={`${numbers.format(task.doneBytes)} / ${numbers.format(task.totalBytes)} B`}>
+            <div className="pane-transfer-preview-progress" title={`${formatBytes1024(task.doneBytes)} / ${formatBytes1024(task.totalBytes)}`}>
               <span className="bar" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>
-              <span>{active ? `${percent}%` : numbers.format(task.totalBytes)}</span>
+              <span>{active ? `${percent}%` : formatBytes1024(task.totalBytes)}</span>
+              {task.state === 'running' && task.speedBytesPerSec != null &&
+                <span className="pane-transfer-preview-speed" data-testid={`pane-transfer-preview-speed-${task.id}`}>{formatSpeed(task.speedBytesPerSec)}</span>}
             </div>
           </div>
           <div className="pane-transfer-preview-actions" role="group" aria-label={t('任务操作')}>

@@ -2,6 +2,7 @@
 // 注意事项：遵循 AGENTS.md > skills/ > 文件头注释。
 // 不显示终端的批量输入、编码或 CPU/RAM 控件，这些属于 SSH 终端状态栏。
 import { useT } from '../lib/i18n'
+import { formatBytes1024, formatSpeed } from '../lib/bytes'
 import { useWorkspace } from '../sessions/store'
 import {
   IconConnectionConnected, IconConnectionConnecting, IconConnectionDisconnected, IconConnectionError,
@@ -37,6 +38,8 @@ function ActiveSftpStatus({ store }: { store: SftpStore }) {
   const active = tasks.filter(task => isActive(task.state))
   const pendingBytes = active.reduce((total, task) => total + Math.max(0, task.totalBytes - task.doneBytes), 0)
   const activity = sftpTransferActivity(tasks)
+  const uploadSpeed = tasks.filter(task => task.state === 'running' && task.direction === 'upload').reduce((sum, task) => sum + (task.speedBytesPerSec ?? 0), 0)
+  const downloadSpeed = tasks.filter(task => task.state === 'running' && task.direction === 'download').reduce((sum, task) => sum + (task.speedBytesPerSec ?? 0), 0)
   return <div className="status-bar sftp-status-bar" data-testid="sftp-status-bar" data-status={status}>
     <span className="status-bar-lightbar" data-testid="sftp-status-lightbar" aria-hidden="true" />
     <span className="status-bar-state" role="status" aria-live="polite" aria-label={t('连接状态')}>
@@ -53,8 +56,12 @@ function ActiveSftpStatus({ store }: { store: SftpStore }) {
     {anchors && <span className="sftp-status-badge" data-testid="sftp-status-sync">{t('同步浏览')}</span>}
     <span className="sftp-status-queue" data-testid="sftp-status-queue">
       {!processing && <>{t('队列已暂停')}　</>}
-      {active.length ? t('队列 {count} 项，剩余 {bytes} 字节', { count: active.length, bytes: pendingBytes.toLocaleString() }) : t('队列为空')}
+      {active.length ? t('队列 {count} 项，剩余 {bytes}', { count: active.length, bytes: formatBytes1024(pendingBytes) }) : t('队列为空')}
     </span>
+    {(uploadSpeed > 0 || downloadSpeed > 0) && <span className="sftp-status-speed" data-testid="sftp-status-speed">
+      {uploadSpeed > 0 && <span data-testid="sftp-status-speed-upload" title={t('上传')} aria-label={t('上传')}>↑ {formatSpeed(uploadSpeed)}</span>}
+      {downloadSpeed > 0 && <span data-testid="sftp-status-speed-download" title={t('下载')} aria-label={t('下载')}>↓ {formatSpeed(downloadSpeed)}</span>}
+    </span>}
     <span className="sftp-status-transfer" data-testid="sftp-status-transfer">
       {(['download', 'upload'] as const).map(direction => <span key={direction} data-testid={`sftp-status-transfer-${direction}`}
         title={t(direction === 'upload' ? '上传' : '下载')} aria-label={t(direction === 'upload' ? '上传' : '下载')}

@@ -63,6 +63,16 @@ func waitTask(t *testing.T, m *Manager, id string) Task {
 	}
 }
 func TestTransferContentAndStates(t *testing.T) {
+	for _, c := range []struct {
+		total int64
+		want  int
+	}{
+		{0, 32 << 10}, {100 << 10, 100 << 10}, {2 << 20, 2 << 20}, {512 << 20, 2 << 20},
+	} {
+		if got := transferBufferSize(c.total); got != c.want {
+			t.Fatalf("buffer size for %d = %d, want %d", c.total, got, c.want)
+		}
+	}
 	l, root := local(t)
 	r, _ := local(t)
 	if e := sftp.Write(l, "source", "transfer payload 世界\n"); e != nil {
@@ -119,6 +129,71 @@ func TestTransferContentAndStates(t *testing.T) {
 		if _, e = m.Start(context.Background(), req); !errors.Is(e, sftp.ErrPathEscapes) {
 			t.Fatal(e)
 		}
+	}
+}
+
+type stalledUploadFS struct{ remoteLocal }
+
+func (f stalledUploadFS) Create(p string, b bool) (io.WriteCloser, error) {
+	w, err := f.remoteLocal.Create(p, b)
+	if err != nil {
+		return nil, err
+	}
+	return &stalledWriteCloser{WriteCloser: w, release: make(chan struct{})}, nil
+}
+
+type stalledWriteCloser struct {
+	io.WriteCloser
+	once    sync.Once
+	release chan struct{}
+	blocked bool
+}
+
+func (w *stalledWriteCloser) Write(b []byte) (int, error) {
+	if !w.blocked {
+		w.blocked = true
+		return w.WriteCloser.Write(b)
+	}
+	<-w.release
+	return 0, io.ErrClosedPipe
+}
+func (w *stalledWriteCloser) Close() error {
+	w.once.Do(func() { close(w.release) })
+	return w.WriteCloser.Close()
+}
+
+func TestDuplicateUploadJoinsActiveJob(t *testing.T) {
+	l, root := local(t)
+	r, _ := local(t)
+	if err := os.WriteFile(filepath.Join(root, "source"), make([]byte, 2<<20+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(l, func(context.Context, string) (sftp.FileSystem, error) { return stalledUploadFS{remoteLocal{r}}, nil })
+	defer m.Close()
+	req := Request{SessionID: "dup", Direction: "upload", LocalPath: "source", RemotePath: "/remote"}
+	first, e := m.Start(context.Background(), req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if v, _ := m.Get(first.ID); v.DoneBytes > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no streaming progress")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	second, e := m.Start(context.Background(), req)
+	if e != nil || second.ID != first.ID {
+		t.Fatal("duplicate request did not join the active job", second, e)
+	}
+	if _, e = m.Start(context.Background(), Request{SessionID: "dup", Direction: "upload", LocalPath: "other", RemotePath: "/remote"}); !errors.Is(e, sftp.ErrConflict) {
+		t.Fatal("different source for a busy destination must conflict", e)
+	}
+	if got, e := m.Cancel(first.ID); e != nil || got.State != "canceled" {
+		t.Fatal(got, e)
 	}
 }
 

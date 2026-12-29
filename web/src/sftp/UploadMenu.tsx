@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage, request } from '../lib/api'
 import { useT } from '../lib/i18n'
+import { formatBytes1024 } from '../lib/bytes'
 import { sftpApi } from '../lib/sftp'
 import { TitlebarDialog } from '../components/AboutDialog'
 import { useModalOrigin, type ModalOrigin } from '../lib/modalOrigin'
@@ -106,7 +107,7 @@ function ParameterDialog({ queue, open, close, origin }: { queue: TransferQueue;
     </form>
     {error && <p className="td-dialog-error sf-agent-error" role="alert" data-testid="sftp-path-error">{error}</p>}
     {preview && paths && <div className="sf-agent-preview">
-      <p data-testid="sftp-path-summary" role="status">{t('{files} 个文件和 {dirs} 个目录。大小总计 {bytes} 字节', { files: preview.sources.length, dirs: preview.folders.length, bytes: preview.sources.reduce((n, x) => n + x.size, 0).toLocaleString() })}</p>
+      <p data-testid="sftp-path-summary" role="status">{t('{files} 个文件和 {dirs} 个目录。大小总计 {bytes}', { files: preview.sources.length, dirs: preview.folders.length, bytes: formatBytes1024(preview.sources.reduce((n, x) => n + x.size, 0)) })}</p>
       <div>{paths.slice(0, 100).map((p, i) => <div key={p}>{upload ? p : displayLocal(root, p)}{i < preview.folders.length ? (upload || !root.includes('\\') ? '/' : '\\') : ''}</div>)}{paths.length > 100 && t('仅显示前 100 项')}</div>
     </div>}
   </TitlebarDialog>

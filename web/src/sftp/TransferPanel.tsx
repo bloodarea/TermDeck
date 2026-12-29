@@ -3,6 +3,7 @@
 // 隐藏分区不卸载调度器；完成以服务端记录为准。
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
+import { formatBytes1024, formatSpeed } from '../lib/bytes'
 import { useSftpContext } from './sftpStore'
 import { isActive, type QueueTask } from './uploadQueue'
 import type { TransferQueue } from './useTransferQueue'
@@ -28,7 +29,7 @@ function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: T
     <td title={task.localPath}>{task.localPath || task.name}</td>
     <td className={upload ? 'is-up' : 'is-down'} title={t(upload ? '上传' : '下载')} aria-label={t(upload ? '上传' : '下载')}>{upload ? '→' : '←'}</td>
     <td title={task.remotePath}>{task.remotePath || task.name}</td>
-    <td>{task.totalBytes.toLocaleString()}</td>
+    <td title={formatBytes1024(task.totalBytes)}>{formatBytes1024(task.totalBytes)}</td>
     <td>{task.pending ? <select data-testid={`sftp-priority-${task.id}`} aria-label={`${t('优先级')} ${task.name}`}
       value={task.priority ?? 0} onChange={event => queue.setPriority(task.id, Number(event.target.value))}>
       {priorities.map((label, i) => <option key={label} value={i - 2}>{t(label)}</option>)}
@@ -36,7 +37,9 @@ function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: T
     <td><div className="queue-state">
       <span>{t(label)}</span>
       {(task.state === 'running' || task.state === 'paused') && <><progress max={Math.max(1, task.totalBytes)} value={task.doneBytes} aria-label={t('{name} 传输进度', {name: task.name})} />
-        <span title={`${task.doneBytes.toLocaleString()} / ${task.totalBytes.toLocaleString()} B`}>{task.progress}%</span></>}
+        <span title={`${formatBytes1024(task.doneBytes)} / ${formatBytes1024(task.totalBytes)}`}>{task.progress}%</span>
+        {task.state === 'running' && task.speedBytesPerSec != null &&
+          <span className="queue-speed" data-testid={`sftp-transfer-speed-${task.id}`}>{formatSpeed(task.speedBytesPerSec)}</span>}</>}
       {task.error && <span className="queue-error" title={task.error} data-testid={`sftp-transfer-failure-${task.id}`}>{task.error}</span>}
       {task.resumable && task.state === 'running' && <button type="button" data-testid={`sftp-transfer-pause-${task.id}`} disabled={task.busy} onClick={() => queue.pause(task.id)}>{t('暂停')}</button>}
       {task.reselect && <input hidden type="file" ref={picker} data-testid={`sftp-transfer-reselect-${task.id}`} onChange={event => {

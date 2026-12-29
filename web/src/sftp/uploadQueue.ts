@@ -3,8 +3,9 @@
 // 路径入队时冻结；只按唯一 ID 合并，同名不同任务不能互相覆盖。
 import type { TransferTask } from './sftpStore'
 import type { TransferState, UploadCheckpoint, UploadAck, SftpApi } from '../lib/sftp'
+import { nextTransferSpeed, type TransferSpeedSample } from './transferSpeed.ts'
 
-export type QueueTask = TransferTask & { priority?: number; pending?: boolean; sending?: boolean; receiving?: boolean; retryable?: boolean; repeatable?: boolean; reselect?: boolean; busy?: boolean }
+export type QueueTask = TransferTask & { priority?: number; pending?: boolean; sending?: boolean; receiving?: boolean; retryable?: boolean; repeatable?: boolean; reselect?: boolean; busy?: boolean; speedBytesPerSec?: number }
 export type QueueSource = {
   sessionId: string
   direction: 'upload' | 'download'
@@ -97,6 +98,7 @@ export class UploadQueue {
   private items: QueueItem[] = []
   private server: TransferTask[] = []
   private cleared = new Set<string>()
+  private speeds = new Map<string, TransferSpeedSample>()
   private current?: { item: QueueItem; controller: AbortController }
   private adapter: QueueAdapter
   private processing = true
@@ -142,6 +144,17 @@ export class UploadQueue {
       if (!this.cleared.has(task.id) && !this.cleared.has(task.clientUploadId ?? '')) {
         const repeatable = !!(task.remotePath && task.localPath && task.direction && task.sessionId && !task.clientUploadId)
         rows.push({ ...task, retryable: repeatable, repeatable })
+      }
+    }
+    const at = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    for (const row of rows) {
+      const sample = nextTransferSpeed(this.speeds.get(row.id), row.state === 'running', row.doneBytes, at)
+      if (sample) {
+        this.speeds.set(row.id, sample)
+        row.speedBytesPerSec = sample.bps
+      } else {
+        this.speeds.delete(row.id)
+        delete row.speedBytesPerSec
       }
     }
     this.snapshot = { tasks: rows, processing: this.processing }
@@ -280,6 +293,7 @@ export class UploadQueue {
     this.items = []
     this.server = []
     this.cleared.clear()
+    this.speeds.clear()
     this.publish()
   }
   private startNext() {

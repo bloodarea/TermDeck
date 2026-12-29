@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test src/lib/shortcuts.test.ts src/terminal/terminalKeys.test.ts src/sftp/*.test.ts"
+    "test": "node --test src/lib/shortcuts.test.ts src/lib/bytes.test.ts src/terminal/terminalKeys.test.ts src/sftp/*.test.ts"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

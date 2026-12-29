@@ -79,9 +79,15 @@ func TestStagingCleanupOnlyRemovesPrivateFiles(t *testing.T) {
 	m := New(l, func(context.Context, string) (sftp.FileSystem, error) { return nil, nil })
 	defer m.Close()
 	stale := []string{".termdeck-" + strings.Repeat("a", 32) + ".part", ".termdeck-" + strings.Repeat("b", 32) + ".tmp"}
-	keep := []string{".termdeck-user.part", ".termdeck-" + strings.Repeat("g", 32) + ".part", "normal.part"}
+	keep := []string{".termdeck-user.part", ".termdeck-" + strings.Repeat("g", 32) + ".part", "normal.part", ".termdeck-" + strings.Repeat("d", 32) + ".part"}
 	for _, name := range append(append([]string{}, stale...), keep...) {
 		if err := os.WriteFile(root+string(os.PathSeparator)+name, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-pausedJobLifetime - time.Hour)
+	for _, name := range stale {
+		if err := os.Chtimes(root+string(os.PathSeparator)+name, old, old); err != nil {
 			t.Fatal(err)
 		}
 	}

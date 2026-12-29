@@ -72,9 +72,28 @@ type Manager struct {
 const (
 	maxPausedJobs     = 256
 	pausedJobLifetime = 24 * time.Hour
+	// maxTransferWindow bounds a single concurrent SFTP write: pkg/sftp's
+	// default 64 in-flight requests * 32 KiB packet size. The SSH channel
+	// window is of the same order, so a larger buffer cannot raise throughput.
+	maxTransferWindow = (64 * 32) << 10
+	minTransferWindow = 32 << 10
 )
 
 var ErrPausedLimit = errors.New("too many paused transfers")
+
+// transferBufferSize grows with the file instead of using one fixed small
+// chunk: tiny files keep a 32 KiB floor, while files at or above the 2 MiB
+// window let pkg/sftp fill every concurrent request slot. This avoids both a
+// fixed-bandwidth ceiling for large files and oversized buffers for small ones.
+func transferBufferSize(total int64) int {
+	if total < minTransferWindow {
+		return minTransferWindow
+	}
+	if total > maxTransferWindow {
+		return maxTransferWindow
+	}
+	return int(total)
+}
 
 func New(local *sftp.Local, acquire Acquire) *Manager {
 	m := &Manager{local: local, acquire: acquire, jobs: map[string]*job{}, slots: map[string]chan struct{}{}, subscribers: map[int]func(Task){}}
@@ -122,6 +141,47 @@ func (m *Manager) Start(ctx context.Context, in Request) (Task, error) {
 	if _, e = m.local.Stat(in.LocalPath); e != nil && !os.IsNotExist(e) {
 		return Task{}, e
 	}
+	// Re-submitting the same source/destination (for example after a page
+	// reload or a duplicate upload request) joins the existing job instead of
+	// racing it to the same final name. A paused job on the same session
+	// revision resumes; another source targeting a busy destination conflicts.
+	m.mu.Lock()
+	var duplicate *job
+	if in.Direction == "upload" {
+		for _, existing := range m.jobs {
+			if existing.SessionID != in.SessionID || existing.RemotePath != remote {
+				continue
+			}
+			if existing.State == "queued" || existing.State == "running" || existing.State == "paused" {
+				duplicate = existing
+				break
+			}
+		}
+	}
+	if duplicate != nil {
+		out := duplicate.Task
+		sameSource := duplicate.LocalPath == in.LocalPath
+		canResume := sameSource && out.State == "paused" && duplicate.Resumable && duplicate.req.SessionVersion == in.SessionVersion
+		m.mu.Unlock()
+		if !sameSource {
+			return Task{}, sftp.ErrConflict
+		}
+		if out.State == "paused" {
+			if !canResume {
+				return Task{}, sftp.ErrConflict
+			}
+			resumed, err := m.Resume(ctx, out.ID, in.SessionVersion)
+			if err == nil {
+				return resumed, nil
+			}
+			if current, getErr := m.Get(out.ID); getErr == nil && (current.State == "queued" || current.State == "running") {
+				return current, nil
+			}
+			return Task{}, err
+		}
+		return out, nil
+	}
+	m.mu.Unlock()
 	b := make([]byte, 16)
 	if _, e = rand.Read(b); e != nil {
 		return Task{}, e
@@ -273,6 +333,12 @@ func (m *Manager) CleanStaging(ctx context.Context, dir string, fs sftp.FileSyst
 		if entry.IsDir || entry.Symlink || !staleStageFile(entry.Name) {
 			continue
 		}
+		// A fresh part may belong to an active or paused transfer (including
+		// browser-upload checkpoints tracked outside this manager). Only
+		// orphaned files past the retention window are safe to delete.
+		if entry.ModTime.After(time.Now().Add(-pausedJobLifetime)) {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return
 		}
@@ -418,8 +484,9 @@ func (m *Manager) copy(j *job) error {
 		return sftp.ErrConflict
 	}
 	cp.modTime = fi.ModTime()
+	totalSize := fi.Size()
 	m.mu.Lock()
-	j.TotalBytes = fi.Size()
+	j.TotalBytes = totalSize
 	m.mu.Unlock()
 	if fi, e := dstFS.Stat(to); e == nil {
 		if !j.req.Overwrite || !fi.Mode().IsRegular() {
@@ -443,7 +510,7 @@ func (m *Manager) copy(j *job) error {
 	stopWrite := context.AfterFunc(j.ctx, func() { _ = dst.Close() })
 	defer stopWrite()
 	defer dst.Close()
-	buf := make([]byte, 64*1024)
+	buf := make([]byte, transferBufferSize(totalSize))
 	last := time.Now()
 	for {
 		if e = j.ctx.Err(); e != nil {
