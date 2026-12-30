@@ -85,7 +85,7 @@ export function PaneActionIcons({
         <IconTransfer size={18} />
         {(transferTotal ?? 0) > 0 && (
           <span className="pane-action-badge" data-testid="pane-toolbar-transfer-badge" aria-hidden="true">
-            {transferDone} / {transferTotal}
+            {transferDone}/{transferTotal}
           </span>
         )}
       </button>

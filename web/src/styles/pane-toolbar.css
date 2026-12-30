@@ -103,6 +103,7 @@
   font-feature-settings: 'tnum' 1;
   line-height: 12px;
   text-align: center;
+  white-space: nowrap;
   pointer-events: none;
 }
 
