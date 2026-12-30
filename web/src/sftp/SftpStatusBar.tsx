@@ -8,6 +8,8 @@ import {
   IconConnectionConnected, IconConnectionConnecting, IconConnectionDisconnected, IconConnectionError,
 } from '../icons'
 import { getSessionSftpStore, type SftpStore } from './sftpStore'
+import { displayLocal } from './browse'
+import { useLocalRoot } from './useLocalRoot'
 import { isActive } from './uploadQueue'
 import { useTransferQueueSnapshot } from './useTransferQueue'
 import { sftpConnectionState, sftpTransferActivity, type SftpConnectionTone } from './sftpStatus'
@@ -30,6 +32,8 @@ function ActiveSftpStatus({ store }: { store: SftpStore }) {
   const sessionId = store(state => state.sessionId)
   const localPath = store(state => state.localPath)
   const remotePath = store(state => state.remotePath)
+  const localRoot = useLocalRoot(sessionId, true)
+  const localAddress = displayLocal(localRoot, localPath)
   const compare = store(state => state.compare)
   const anchors = store(state => state.anchors)
   const { tasks, processing } = useTransferQueueSnapshot(store)
@@ -46,8 +50,8 @@ function ActiveSftpStatus({ store }: { store: SftpStore }) {
       <span className="status-bar-indicator" data-testid="sftp-status-indicator" aria-hidden="true"><Icon /></span>
       <span data-testid="sftp-status-connection">{t(labels[status])}</span>
     </span>
-    <span className="sftp-status-paths" data-testid="sftp-status-paths" title={`${localPath} ↔ ${remotePath}`}>
-      <span data-testid="sftp-status-local" title={localPath}>{t('本地：{path}', { path: localPath })}</span>
+    <span className="sftp-status-paths" data-testid="sftp-status-paths" title={`${localAddress} ↔ ${remotePath}`}>
+      <span data-testid="sftp-status-local" title={localAddress}>{t('本地：{path}', { path: localAddress })}</span>
       <span aria-hidden="true">↔</span>
       <span data-testid="sftp-status-remote" title={remotePath}>{t('远程：{path}', { path: remotePath })}</span>
     </span>

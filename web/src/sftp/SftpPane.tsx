@@ -8,8 +8,9 @@ import DirectoryTree, { EntryIcon } from './DirectoryTree'
 import { beginDrag, endDrag } from './dropModel'
 import { contextSelection } from './contextSelection'
 import { difference, fileExtension, listRows, ownerGroup, pathChain, selectPaths, summarizeRows, type FileSort, type SortColumn } from './paneModel'
-import { errorMessage, request } from '../lib/api'
+import { errorMessage } from '../lib/api'
 import { displayLocal, relativeLocal } from './browse'
+import { useLocalRoot } from './useLocalRoot'
 import { useT } from '../lib/i18n'
 import '../styles/sftp.css'
 import '../styles/pane.css'
@@ -58,15 +59,7 @@ export default function SftpPane({ pane, entries, showTree = true, compare = fal
   const peerMap = useMemo(() => peers && new Map(peers.map(entry => [entry.name, entry])), [peers])
   const loading = useSftpStore(state => state.loading[pane])
   const error = useSftpStore(state => state.errors[pane])
-  const [root, setRoot] = useState('')
-  useEffect(() => {
-    if (!local || !sessionId) return
-    const controller = new AbortController()
-    void request<{ root: string }>('/api/local/upload-plan', { method: 'POST', body: JSON.stringify({ sessionId, path: '' }), signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setRoot(result.root) })
-      .catch(() => { if (!controller.signal.aborted) setRoot('') })
-    return () => controller.abort()
-  }, [local, sessionId])
+  const root = useLocalRoot(sessionId, local)
   const address = (value: string) => local ? displayLocal(root, value) : value
   const [draft, setDraft] = useState<string | null>(null)
   const [history, setHistory] = useState<string[]>([])

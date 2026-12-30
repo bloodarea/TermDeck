@@ -9,12 +9,12 @@ import { isActive, type QueueTask } from './uploadQueue'
 import type { TransferQueue } from './useTransferQueue'
 import QueueMenu from './QueueMenu'
 import { useQueueDrop } from './useQueueDrop'
+import { queueColumns } from './queueModel'
 import './queue.css'
 
 const tabs = { active: '队列的文件', failed: '传输失败', done: '成功的传输' }
 type Tab = keyof typeof tabs
 const keys = Object.keys(tabs) as Tab[]
-const columns = ['服务器/本地文件', '方向', '远程文件', '大小', '优先级', '状态']
 const labels = { queued: '等待中', running: '传输中', paused: '已暂停', done: '已完成', failed: '失败', canceled: '已取消' }
 const priorities = ['最低', '低', '普通', '高', '最高']
 
@@ -26,9 +26,13 @@ function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: T
   const label = task.pending && !queue.processing ? '队列已暂停' : task.sending
     ? task.doneBytes >= task.totalBytes ? '等待服务器确认' : '正在发送' : labels[task.state]
   return <tr data-testid={`sftp-transfer-task-${task.id}`} data-task={task.id} data-state={task.state} aria-selected={selected}>
-    <td title={task.localPath}>{task.localPath || task.name}</td>
+    <td className="queue-align-start" title={task.localPath}>{task.localPath || task.name}</td>
     <td className={upload ? 'is-up' : 'is-down'} title={t(upload ? '上传' : '下载')} aria-label={t(upload ? '上传' : '下载')}>{upload ? '→' : '←'}</td>
-    <td title={task.remotePath}>{task.remotePath || task.name}</td>
+    <td className="queue-align-start" title={task.remotePath}>{task.remotePath || task.name}</td>
+    <td className="queue-speed-cell">
+      {task.state === 'running' && task.speedBytesPerSec != null &&
+        <span className="queue-speed" data-testid={`sftp-transfer-speed-${task.id}`}>{formatSpeed(task.speedBytesPerSec)}</span>}
+    </td>
     <td title={formatBytes1024(task.totalBytes)}>{formatBytes1024(task.totalBytes)}</td>
     <td>{task.pending ? <select data-testid={`sftp-priority-${task.id}`} aria-label={`${t('优先级')} ${task.name}`}
       value={task.priority ?? 0} onChange={event => queue.setPriority(task.id, Number(event.target.value))}>
@@ -37,11 +41,11 @@ function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: T
     <td><div className="queue-state">
       <span>{t(label)}</span>
       {(task.state === 'running' || task.state === 'paused') && <><progress max={Math.max(1, task.totalBytes)} value={task.doneBytes} aria-label={t('{name} 传输进度', {name: task.name})} />
-        <span title={`${formatBytes1024(task.doneBytes)} / ${formatBytes1024(task.totalBytes)}`}>{task.progress}%</span>
-        {task.state === 'running' && task.speedBytesPerSec != null &&
-          <span className="queue-speed" data-testid={`sftp-transfer-speed-${task.id}`}>{formatSpeed(task.speedBytesPerSec)}</span>}</>}
+        <span title={`${formatBytes1024(task.doneBytes)} / ${formatBytes1024(task.totalBytes)}`}>{task.progress}%</span></>}
       {task.error && <span className="queue-error" title={task.error} data-testid={`sftp-transfer-failure-${task.id}`}>{task.error}</span>}
-      {task.resumable && task.state === 'running' && <button type="button" data-testid={`sftp-transfer-pause-${task.id}`} disabled={task.busy} onClick={() => queue.pause(task.id)}>{t('暂停')}</button>}
+      {task.resumable && task.state === 'running' && <button type="button" className="queue-icon-button" data-testid={`sftp-transfer-pause-${task.id}`} title={t('暂停')} aria-label={t('暂停')} disabled={task.busy} onClick={() => queue.pause(task.id)}>
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2v8H3zM7 2h2v8H7z" fill="currentColor" /></svg>
+      </button>}
       {task.reselect && <input hidden type="file" ref={picker} data-testid={`sftp-transfer-reselect-${task.id}`} onChange={event => {
         const file = event.target.files?.[0]
         event.target.value = ''
@@ -49,8 +53,8 @@ function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: T
       }} />}
       {task.state === 'paused' && <button type="button" data-testid={`sftp-transfer-resume-${task.id}`} disabled={task.busy}
         onClick={() => task.reselect ? picker.current?.click() : queue.resume(task.id)}>{t(task.reselect ? '重新选择原文件' : '继续')}</button>}
-      {active ? <button type="button" disabled={task.busy} data-testid={`sftp-transfer-cancel-${task.id}`} aria-label={t('取消传输 {name}', {name: task.name})}
-        onClick={() => queue.cancel(task.id)}>{t('取消')}</button> : task.retryable && task.state !== 'done' &&
+      {active ? <button type="button" className="queue-icon-button" disabled={task.busy} data-testid={`sftp-transfer-cancel-${task.id}`} title={t('取消')} aria-label={t('取消传输 {name}', {name: task.name})}
+        onClick={() => queue.cancel(task.id)}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg></button> : task.retryable && task.state !== 'done' &&
         <button type="button" data-testid={`sftp-transfer-retry-${task.id}`} aria-label={`${t('重试')} ${task.name}`} onClick={onRetry}>{t('重试')}</button>}
     </div></td>
   </tr>
@@ -103,8 +107,8 @@ export default function TransferPanel({ queue }: {queue: TransferQueue}) {
         setMenu({ x: e.clientX, y: e.clientY })
       }}>
       <table>
-        <colgroup>{columns.map(title => <col key={title} />)}</colgroup>
-        <thead><tr>{columns.map(title => <th key={title} scope="col">{t(title)}</th>)}</tr></thead>
+        <colgroup>{queueColumns.map(column => <col key={column.title} />)}</colgroup>
+        <thead><tr>{queueColumns.map(column => <th key={column.title} scope="col" className={`queue-align-${column.align}`}>{t(column.title)}</th>)}</tr></thead>
         <tbody>{rows.map(task => <QueueRow key={task.id} task={task} selected={selected.has(task.id)} queue={queue} onRetry={() => { queue.retry(task.id); setTab('active') }} />)}</tbody>
       </table>
       {!rows.length && tab === 'active' && !dragging && !scanning && <div className="sf-queue-empty">{t('将文件或文件夹拖到此处加入队列')}</div>}
