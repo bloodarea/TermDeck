@@ -10,6 +10,8 @@ test('formatBytes1024 steps by 1024 and never jumps before the value is divisibl
   assert.equal(formatBytes1024(1024), '1 KB')
   assert.equal(formatBytes1024(1536), '1.5 KB')
   assert.equal(formatBytes1024(1024 * 1024), '1 MB')
+  assert.equal(formatBytes1024(4 * 1024 * 1024), '4 MB')
+  assert.equal(formatBytes1024(1024 * 1024 - 1), '1024 KB')
   assert.equal(formatBytes1024(1024 ** 3 * 1.33), '1.33 GB')
   assert.equal(formatBytes1024(1024 ** 2 * 459), '459 MB')
   assert.equal(formatBytes1024(1024 ** 4), '1 TB')

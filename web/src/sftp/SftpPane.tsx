@@ -9,6 +9,7 @@ import { beginDrag, endDrag } from './dropModel'
 import { contextSelection } from './contextSelection'
 import { difference, fileExtension, listRows, ownerGroup, pathChain, selectPaths, summarizeRows, type FileSort, type SortColumn } from './paneModel'
 import { errorMessage } from '../lib/api'
+import { formatBytes1024 } from '../lib/bytes'
 import { displayLocal, relativeLocal } from './browse'
 import { useLocalRoot } from './useLocalRoot'
 import { useT } from '../lib/i18n'
@@ -33,11 +34,11 @@ export interface SftpPaneProps {
   onUploadTransfer?: (transfer: DataTransfer) => Promise<void> | void
 }
 const columns = [
-  { key: 'name', label: '文件名', width: 168 }, { key: 'size', label: '文件大小', width: 90 },
-  { key: 'type', label: '文件类型', width: 104 }, { key: 'modified', label: '最近修改', width: 142 },
-  { key: 'perms', label: '权限', width: 94 }, { key: 'owner', label: '所有者/组', width: 102 },
+  { key: 'name', label: '文件名', width: 168 }, { key: 'size', label: '文件大小', width: 56 },
+  { key: 'type', label: '文件类型', width: 56 }, { key: 'modified', label: '最近修改', width: 120 },
+  { key: 'perms', label: '权限', width: 32 }, { key: 'owner', label: '所有者/组', width: 60 },
 ] as const
-const typeLabels = { folder: '文件夹', file: '文件', link: '链接' }
+const typeLabels = { folder: '文件夹', link: '链接' }
 const time = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 const numbers = new Intl.NumberFormat()
 function modified(formatted: string) {
@@ -205,20 +206,20 @@ export default function SftpPane({ pane, entries, showTree = true, compare = fal
           if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); setSelected(new Set(rows.map(row => row.path))) }
           if (event.key === 'Backspace' && !disconnected) { event.preventDefault(); navigate(parent.path) }
         }}>
-        <table className="td-file-table" data-testid={`sftp-table-${pane}`} style={{ width: columnDefs.reduce((total, col) => total + (widths[col.key] ?? col.width), 0) }}>
-          <colgroup>{columnDefs.map(col => <col key={col.key} style={{ width: widths[col.key] ?? col.width }} />)}<col /></colgroup>
+        <table className="td-file-table" data-testid={`sftp-table-${pane}`}>
+          <colgroup>{columnDefs.map(col => <col key={col.key} className={`td-col-${col.key}`} style={widths[col.key] != null ? { width: widths[col.key] } : undefined} />)}</colgroup>
           <thead><tr>{columnDefs.map(({ key, label, width }) => <th scope="col" key={key} aria-sort={sort.key !== key ? 'none' : sort.ascending ? 'ascending' : 'descending'}>
             <button type="button" data-testid={`sftp-sort-${pane}-${key}`} onClick={() => setSort({ key, ascending: sort.key !== key || !sort.ascending })}>{t(label)}</button>
-            <span className="td-col-resize" data-testid={`sftp-column-resize-${pane}-${key}`} onDoubleClick={() => setWidths(previous => ({ ...previous, [key]: width }))}
+            <span className="td-col-resize" data-testid={`sftp-column-resize-${pane}-${key}`} onDoubleClick={() => setWidths(previous => { const next = { ...previous }; delete next[key]; return next })}
               onPointerDown={event => {
                 if (event.button !== 0) return
-                resize.current = { x: event.clientX, width: widths[key] ?? width }; event.currentTarget.setPointerCapture(event.pointerId)
+                resize.current = { x: event.clientX, width: event.currentTarget.parentElement?.getBoundingClientRect().width ?? widths[key] ?? width }; event.currentTarget.setPointerCapture(event.pointerId)
               }} onPointerMove={event => {
                 if (!resize.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return
                 const size = Math.max(48, resize.current.width + event.clientX - resize.current.x)
                 setWidths(previous => ({ ...previous, [key]: size }))
               }} />
-          </th>)}<th aria-hidden="true" /></tr></thead>
+          </th>)}</tr></thead>
           <tbody>{displayRows.map((row, index) => {
             const picked = index > 0 && selected.has(row.path)
             const diff = index > 0 && peerMap ? difference(row, peerMap) : ''
@@ -246,11 +247,10 @@ export default function SftpPane({ pane, entries, showTree = true, compare = fal
               }}
               onContextMenu={event => openMenu(event, index ? row : null)}>
               <td title={hint ? `${row.name} · ${hint}` : row.name}><span className="td-entry-name"><EntryIcon type={row.type} /><span>{row.name}</span></span></td>
-              <td title={row.type === 'file' ? `${row.size} B` : ''}>{row.type === 'file' && numbers.format(row.size)}</td>
-              <td>{index > 0 && [fileExtension(row), t(typeLabels[row.type])].filter(Boolean).join(' ')}</td>
+              <td title={row.type === 'file' ? `${formatBytes1024(row.size)} (${numbers.format(row.size)} B)` : ''}>{row.type === 'file' && formatBytes1024(row.size)}</td>
+              <td>{index > 0 && (row.type === 'file' ? fileExtension(row) : t(typeLabels[row.type]))}</td>
               <td title={row.modified}>{modified(row.modified)}</td>
               {!local && <><td title={row.perms}>{row.perms}</td><td title={ownerGroup(row)}>{ownerGroup(row)}</td></>}
-              <td />
             </tr>
           })}</tbody>
         </table>

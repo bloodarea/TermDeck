@@ -81,12 +81,18 @@
 .td-tree .td-tree-toggle:hover .td-tree-toggle-frame, .td-tree .td-tree-toggle:focus-visible .td-tree-toggle-frame { stroke-opacity: 1; }
 .td-entry-icon { flex: 0 0 16px; width: 16px; height: 16px; color: var(--sftp-muted); }
 .td-files { position: relative; flex: 1 1 0; outline: none; user-select: none; }
-.td-file-table { min-width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; color: inherit; font: inherit; white-space: nowrap; }
+.td-file-table { width: 100%; min-width: 380px; table-layout: fixed; border-spacing: 0; border-collapse: separate; color: inherit; font: inherit; white-space: nowrap; }
+.td-file-table col.td-col-name { width: auto; }
+.td-file-table col.td-col-size { width: 56px; }
+.td-file-table col.td-col-type { width: 56px; }
+.td-file-table col.td-col-modified { width: 120px; }
+.td-file-table col.td-col-perms { width: 32px; }
+.td-file-table col.td-col-owner { width: 60px; }
 .td-file-table th {
   position: sticky; z-index: 1; top: 0; box-sizing: border-box; height: 24px; padding: 0; font-weight: 400;
   background: var(--fs-surface); border-right: 1px solid color-mix(in srgb, var(--fs-line) 70%, transparent);
 }
-.td-file-table th button, .td-file-table td { box-sizing: border-box; padding: 0 5px; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.td-file-table th button, .td-file-table td { box-sizing: border-box; padding: 0 3px; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .td-file-table th button { display: block; width: 100%; height: 24px; }
 .td-file-table th:first-child button, .td-file-table td:first-child { text-align: left; }
 .td-file-table th:nth-child(2) button, .td-file-table td:nth-child(2) { font-variant-numeric: tabular-nums; }
@@ -100,7 +106,7 @@
 .td-file-table td:first-child { padding-left: 2px; }
 .td-file-table tr[data-diff='missing'] { background: color-mix(in srgb, #e8bd1c 31%, var(--fs-surface)); }
 .td-file-table tr[data-diff='different'] { background: color-mix(in srgb, #ec6767 30%, var(--fs-surface)); }
-.td-entry-name { display: flex; align-items: center; gap: 3px; }
-.td-entry-name > span { overflow: hidden; text-overflow: ellipsis; }
+.td-entry-name { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.td-entry-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .td-files-empty { position: sticky; left: 0; padding: 28px 4px 4px; text-align: center; }
 .td-file-status { box-sizing: border-box; flex: 0 0 25px; padding: 3px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-top: 1px solid var(--fs-line); border-bottom: 1px solid var(--fs-raise); background: var(--fs-strip); }
