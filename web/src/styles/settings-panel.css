@@ -136,6 +136,7 @@
 .settings-modal-body { display: flex; flex: 1; min-height: 0; }
 
 .settings-tabs {
+  overflow-y: auto;
   display: flex;
   flex: 0 0 var(--settings-sidebar-width);
   flex-direction: column;
@@ -653,6 +654,9 @@
 .settings-status[data-kind='ok'] { color: var(--success); }
 
 /* 卡片内单列表单（口令）与选中的保险库档位 */
+.settings-transfer-auto { display: inline-flex; align-items: center; gap: 5px; margin-left: 18px; font-weight: 400; cursor: pointer; }
+.settings-transfer-auto input { margin: 0; }
+.settings-transfer-note { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
 .settings-card-grid-single { grid-template-columns: minmax(0, 1fr); }
 .settings-card-grid-single .settings-field,
 .settings-card-grid-single .settings-field:nth-child(even) { grid-template-columns: 82px minmax(0, 1fr); }

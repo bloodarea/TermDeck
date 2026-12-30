@@ -162,15 +162,19 @@ func (r *Repository) Preferences(ctx context.Context) (map[string]any, error) {
 func ValidPreference(key string, v any) bool { return validPreference(key, v) }
 func validPreference(key string, v any) bool {
 	switch key {
-	case "copyOnSelect", "rightClickPaste", "enhancedDownload", "closePrompt":
+	case "copyOnSelect", "rightClickPaste", "enhancedDownload", "closePrompt", "sftpUploadAuto", "sftpDownloadAuto":
 		_, ok := v.(bool)
 		return ok
-	case "terminalFontSize", "scrollback", "lineHeight", "logRetentionDays":
+	case "terminalFontSize", "scrollback", "lineHeight", "logRetentionDays", "sftpUploadKiB", "sftpDownloadKiB", "sftpDownloadConnections":
 		n, ok := v.(float64)
 		if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
 			return false
 		}
 		switch key {
+		case "sftpUploadKiB", "sftpDownloadKiB":
+			return n == math.Trunc(n) && n >= 32 && n <= 2048
+		case "sftpDownloadConnections":
+			return n == math.Trunc(n) && n >= 1 && n <= 64
 		case "terminalFontSize":
 			return n == math.Trunc(n) && n >= 12 && n <= 24
 		case "scrollback":

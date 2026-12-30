@@ -346,6 +346,12 @@ func (s *Server) handleTransferRoute(w http.ResponseWriter, r *http.Request) boo
 			}
 			p, _ := auth.FromContext(r.Context())
 			in.SessionVersion = transferVersion(target)
+			prefs, e := s.quick.Preferences(r.Context())
+			if e != nil {
+				quickError(w, e)
+				return true
+			}
+			in.Tuning = transfer.TransferTuning(prefs, in.Direction)
 			t, e := m.Start(auth.WithPrincipal(s.ctx, p), in)
 			if e != nil {
 				fileError(w, e)

@@ -90,7 +90,15 @@ func TestBrowserResumeUpload(t *testing.T) {
 	denied := resumeTestClient{t, ts, agent}
 	meta := resumeTestMeta(target.ID, "/image.iso", resumeBlock+3, 1)
 	denied.call("init", meta, 403)
+	request(t, ts, admin, "PUT", "/api/preferences", map[string]any{"preferences": map[string]any{
+		"sftpUploadAuto": false, "sftpUploadKiB": 64, "sftpDownloadAuto": true,
+		"sftpDownloadKiB": 2048, "sftpDownloadConnections": 4,
+	}}, 200)
 	init := c.call("init", meta, 200)
+	if jobs := s.uploads.snapshot(); len(jobs) != 1 || jobs[0].window != 64<<10 {
+		t.Fatal("manual SFTP window not applied")
+	}
+	request(t, ts, admin, "PUT", "/api/preferences", map[string]any{"preferences": map[string]any{"sftpUploadAuto": true}}, 200)
 	id := init.UploadID
 	if id == "" || c.call("init", meta, 200).UploadID != id {
 		t.Fatal("init retry not idempotent")

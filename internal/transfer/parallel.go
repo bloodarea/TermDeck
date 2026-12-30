@@ -291,6 +291,13 @@ func (r *parallelRun) completeUnit(idx int, unit []byte) {
 	}
 }
 
+func (m *Manager) downloadUnit(j *job) int64 {
+	if j.req.Tuning.Window > 0 {
+		return int64(j.req.Tuning.Window)
+	}
+	return m.parallelUnit
+}
+
 func (m *Manager) copyDownloadParallel(j *job, primary sftp.FileSystem, from, to string, total int64, modTime time.Time) error {
 	state := j.parallel
 	var dst *os.File
@@ -343,7 +350,7 @@ func (m *Manager) copyDownloadParallel(j *job, primary sftp.FileSystem, from, to
 			_ = f.Close()
 			return err
 		}
-		state = newParallelState(total, modTime, m.parallelUnit)
+		state = newParallelState(total, modTime, m.downloadUnit(j))
 		j.parallel = state
 		dst = f
 		part = p
@@ -371,10 +378,16 @@ func (m *Manager) copyDownloadParallel(j *job, primary sftp.FileSystem, from, to
 	defer stopParent()
 
 	baseline := state.completed // snapshot before even the first worker can write
+	remaining := state.units - len(state.done)
 	if err := r.startWorker(primary, nil); err != nil {
 		return err
 	}
-	r.control(baseline)
+	if target := j.req.Tuning.Connections; target > 0 {
+		// Keep any available workers if a dial fails or the shared budget runs out.
+		r.grow(min(target, m.maxParallelConnections, remaining) - 1)
+	} else {
+		r.control(baseline)
+	}
 	// No more Add calls after control returns. Drain outstanding ranges before
 	// closing their handles, including when the primary finishes first.
 	r.wg.Wait()

@@ -18,6 +18,11 @@ export interface Preferences {
   logRetentionDays: number
   defaultEncoding: string
   enhancedDownload: boolean
+  sftpUploadAuto: boolean
+  sftpDownloadAuto: boolean
+  sftpUploadKiB: number
+  sftpDownloadKiB: number
+  sftpDownloadConnections: number
   closePrompt: boolean
 }
 export const defaultPreferences: Readonly<Preferences> = Object.freeze({
@@ -26,6 +31,7 @@ export const defaultPreferences: Readonly<Preferences> = Object.freeze({
   lineHeight: 1, scrollback: 3000, copyOnSelect: true, rightClickPaste: true,
   terminalType: 'xterm-256color', language: 'zh-CN', logRetentionDays: 30,
   defaultEncoding: 'utf-8', enhancedDownload: false, closePrompt: false,
+  sftpUploadAuto: true, sftpDownloadAuto: true, sftpUploadKiB: 1024, sftpDownloadKiB: 2048, sftpDownloadConnections: 4,
 })
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -48,6 +54,9 @@ export function sanitizePreferences(value: unknown): Partial<Preferences> {
   }
   range('terminalFontSize', 12, 24, true, '字号')
   range('scrollback', 1000, 100000, true, '回滚行数')
+  range('sftpUploadKiB', 32, 2048, true, '上传写入窗口（KiB）')
+  range('sftpDownloadKiB', 32, 2048, true, '下载分块大小（KiB）')
+  range('sftpDownloadConnections', 1, 64, true, '下载连接数')
   range('lineHeight', 1, 3, false, '行高')
   range('logRetentionDays', 0, 3650, true, '日志保留天数')
   return patch as Partial<Preferences>

@@ -27,6 +27,7 @@ type Request struct {
 	RemotePath     string `json:"remotePath"`
 	Overwrite      bool   `json:"overwrite,omitempty"`
 	SessionVersion string `json:"-"`
+	Tuning         Tuning `json:"-"`
 }
 type Task struct {
 	ID             string    `json:"transferId"`
@@ -537,7 +538,12 @@ func (m *Manager) copy(j *job) error {
 		return e
 	}
 	// A single unit cannot be shared. Keep the original checkpoint format on resume.
-	canSplit := cp.part == "" && m.extra != nil && m.maxParallelConnections > 1 && totalSize > m.parallelUnit
+	unit := m.downloadUnit(j)
+	connections := m.maxParallelConnections
+	if j.req.Tuning.Connections > 0 {
+		connections = min(connections, j.req.Tuning.Connections)
+	}
+	canSplit := cp.part == "" && m.extra != nil && connections > 1 && totalSize > unit
 	if j.Direction == "download" && (j.parallel != nil || canSplit) {
 		return m.copyDownloadParallel(j, remote, from, to, totalSize, fi.ModTime())
 	}
@@ -556,7 +562,11 @@ func (m *Manager) copy(j *job) error {
 	stopWrite := context.AfterFunc(j.ctx, func() { _ = dst.Close() })
 	defer stopWrite()
 	defer dst.Close()
-	buf := make([]byte, transferBufferSize(totalSize))
+	size := transferBufferSize(totalSize)
+	if j.req.Tuning.Window > 0 {
+		size = min(size, j.req.Tuning.Window)
+	}
+	buf := make([]byte, size)
 	last := time.Now()
 	for {
 		if e = j.ctx.Err(); e != nil {

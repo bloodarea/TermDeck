@@ -16,10 +16,11 @@ import { tdToast } from '../lib/toast'
 import { api, errorMessage } from '../lib/api'
 
 // 设置分类：语义归类，顺序与侧栏一致；每一页都压缩到一屏内看完，避免长滚动。
-type Category = 'terminal' | 'behavior' | 'interface' | 'security' | 'backup' | 'shortcuts'
+type Category = 'terminal' | 'behavior' | 'connection' | 'interface' | 'security' | 'backup' | 'shortcuts'
 const cardTitles: Record<Category, string> = {
   terminal: '终端显示',
   behavior: '操作习惯',
+  connection: 'SFTP',
   interface: '外观与语言',
   security: '安全',
   backup: '备份与恢复',
@@ -28,6 +29,7 @@ const cardTitles: Record<Category, string> = {
 const categoryHints: Record<Category, string> = {
   terminal: '终端显示：回滚行数、行距与字体，保存后对之后打开的终端生效。',
   behavior: '操作习惯：鼠标快捷操作、下载与关闭时的行为。',
+  connection: '自动模式沿用自适应策略。取消勾选可手动调整，保存后对新任务生效。',
   interface: '界面：明暗主题、界面语言与终端配色。',
   security: '这些设置决定凭据如何解锁、以及登录方式；改动建议先确认已备份恢复码。',
   backup: '备份：导出或导入工作区数据；备份不含已保存的凭据。',
@@ -36,6 +38,7 @@ const categoryHints: Record<Category, string> = {
 const categories: { key: Category; label: string }[] = [
   { key: 'terminal', label: '终端' },
   { key: 'behavior', label: '操作' },
+  { key: 'connection', label: '连接' },
   { key: 'interface', label: '界面' },
   { key: 'security', label: '安全' },
   { key: 'backup', label: '备份' },
@@ -46,6 +49,11 @@ import type { VaultMode, VaultStatus } from '../lib/api'
 type PanelProps = { open: boolean; onClose: () => void; origin?: { x: number; y: number } }
 
 type Settings = {
+  sftpUploadAuto: boolean
+  sftpDownloadAuto: boolean
+  sftpUploadKiB: string
+  sftpDownloadKiB: string
+  sftpDownloadConnections: string
   scrollback: string
   lineHeight: string
   font: string
@@ -59,6 +67,9 @@ type Settings = {
 }
 
 const toSettings = (value: Preferences): Settings => ({
+  sftpUploadAuto: value.sftpUploadAuto, sftpDownloadAuto: value.sftpDownloadAuto,
+  sftpUploadKiB: String(value.sftpUploadKiB), sftpDownloadKiB: String(value.sftpDownloadKiB),
+  sftpDownloadConnections: String(value.sftpDownloadConnections),
   scrollback: String(value.scrollback), lineHeight: String(value.lineHeight),
   font: value.terminalFontFamily, fontSize: String(value.terminalFontSize),
   terminalType: value.terminalType, quickCopy: value.copyOnSelect,
@@ -338,6 +349,9 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
         scrollback: Number(settings.scrollback), terminalType: settings.terminalType,
         copyOnSelect: settings.quickCopy, enhancedDownload: settings.enhancedDownload,
         closePrompt: settings.closePrompt,
+        sftpUploadAuto: settings.sftpUploadAuto, sftpDownloadAuto: settings.sftpDownloadAuto,
+        sftpUploadKiB: Number(settings.sftpUploadKiB), sftpDownloadKiB: Number(settings.sftpDownloadKiB),
+        sftpDownloadConnections: Number(settings.sftpDownloadConnections),
       })
       setSettings(toSettings(result)); setLanguage(result.language)
       setPaletteName(palettes.find((item) => item.name === result.colorScheme)?.name ?? result.theme)
@@ -358,6 +372,27 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
     <button id={`settings-${name}`} type="button" className="settings-switch" role="switch" aria-checked={settings[name]} aria-label={t(label)} disabled={name === 'lockScreen' || loading || saving} title={name === 'lockScreen' ? t("安全模块接入后启用") : undefined} data-testid={`settings-field-${name}`} onClick={() => update(name, !settings[name])}><span /></button>)
 
 
+  const transferCard = (upload: boolean) => {
+    const auto = upload ? 'sftpUploadAuto' : 'sftpDownloadAuto'
+    const size = upload ? 'sftpUploadKiB' : 'sftpDownloadKiB'
+    const title = upload ? 'SFTP 上传' : 'SFTP 下载'
+    const disabled = loading || saving || settings[auto]
+    return <section className="settings-card">
+      <h4 className="settings-card-title">{t(title)}
+        <label className="settings-transfer-auto"><input type="checkbox" data-testid={`settings-field-${auto}`} aria-label={`${t(title)} ${t('自动')}`} checked={settings[auto]} disabled={loading || saving} onChange={event => update(auto, event.target.checked)} />{t('自动')}</label>
+      </h4>
+      <div className="settings-card-grid">
+        {field(size, upload ? '写入窗口' : '分块大小', <select id={`settings-${size}`} className="settings-control" data-testid={`settings-field-${size}`} disabled={disabled} value={settings[auto] ? '' : settings[size]} onChange={event => update(size, event.target.value)}>
+          {settings[auto] ? <option value="">{t('自动')}</option> : [...new Set([32, 64, 128, 256, 512, 1024, 2048, Number(settings[size])])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n} KiB</option>)}
+        </select>)}
+        {!upload && field('sftpDownloadConnections', '连接数', <select id="settings-sftpDownloadConnections" className="settings-control" data-testid="settings-field-sftpDownloadConnections" disabled={disabled} value={settings[auto] ? '' : settings.sftpDownloadConnections} onChange={event => update('sftpDownloadConnections', event.target.value)}>
+          {settings[auto] ? <option value="">{t('自动')}</option> : Array.from({ length: 64 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+        </select>)}
+      </div>
+      <p className="settings-transfer-note">{t(upload ? '写入窗口限制每次写入的数据量，较小的窗口可降低单次并发请求数。' : '双栏下载的连接数包含主连接，实际数量受会话上限和可用分块数限制。')}</p>
+    </section>
+  }
+
   // ---- 设置分类与检索 ----
   // 卡片 = 一个可保存的偏好项；跳转项 = 该分类里是可操作区块（表单/列表），搜索时给入口。
   const cards: Record<Category, { key: string; label: string; keywords: string; node: ReactNode }[]> = {
@@ -373,12 +408,14 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
       { key: 'enhancedDownload', label: '增强下载', keywords: 'download 下载', node: toggle('enhancedDownload', '增强下载') },
       { key: 'closePrompt', label: '关闭提示', keywords: 'close 关闭 确认', node: toggle('closePrompt', '关闭提示') },
     ],
+    connection: [],
     interface: [],
     security: [],
     backup: [],
     shortcuts: [],
   }
   const jumps: { key: string; label: string; keywords: string; category: Category }[] = [
+    { key: 'connection', label: 'SFTP 上传与下载', keywords: '连接 自动 自适应 手动 分块 窗口 upload download connection automatic', category: 'connection' },
     { key: 'vault', label: '保险库保护模式', keywords: 'vault 保险库 模式 恢复码 备份 key', category: 'security' },
     { key: 'password', label: '账号口令', keywords: 'password 口令 密码 账号', category: 'security' },
     { key: 'lock', label: '开启锁屏', keywords: 'lock 锁屏 屏幕', category: 'security' },
@@ -421,6 +458,7 @@ export default function SettingsPanel({ open, onClose, origin }: PanelProps) {
                     <h4 className="settings-card-title">{t(cardTitles[category])}</h4>
                     <div className="settings-card-grid">{cards[category].map((item) => item.node)}</div>
                   </section>}
+                  {category === 'connection' && <>{transferCard(true)}{transferCard(false)}</>}
                   {category === 'interface' && <>
                                         <section className="settings-card settings-card-inline">
                       <h4 className="settings-card-title">{t("外观与语言")}</h4>

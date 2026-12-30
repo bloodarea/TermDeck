@@ -22,6 +22,7 @@ import (
 	"termdeck/internal/auth"
 	"termdeck/internal/session"
 	"termdeck/internal/sftp"
+	"termdeck/internal/transfer"
 )
 
 const resumeBlock int64 = 4 << 20
@@ -48,7 +49,8 @@ type resumeStatus struct {
 	State        string `json:"state"`
 }
 type resumeJob struct {
-	mu sync.Mutex
+	window int
+	mu     sync.Mutex
 	resumeStatus
 	owner    auth.Principal
 	revision string
@@ -150,7 +152,7 @@ func (s *Server) expireUploads(now time.Time, closing bool) {
 	}
 }
 
-func (m *resumeRegistry) lookup(owner auth.Principal, id string, init *resumeMeta, revision string) (*resumeJob, error) {
+func (m *resumeRegistry) lookup(owner auth.Principal, id string, init *resumeMeta, revision string, window int) (*resumeJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if id != "" {
@@ -176,7 +178,7 @@ func (m *resumeRegistry) lookup(owner auth.Principal, id string, init *resumeMet
 		return nil, err
 	}
 	id = hex.EncodeToString(random[:])
-	j := &resumeJob{owner: owner, revision: revision, digest: sha256.New(), touched: time.Now(), resumeStatus: resumeStatus{resumeMeta: *init, UploadID: id, State: "paused"}}
+	j := &resumeJob{window: window, owner: owner, revision: revision, digest: sha256.New(), touched: time.Now(), resumeStatus: resumeStatus{resumeMeta: *init, UploadID: id, State: "paused"}}
 	j.PrefixDigest = hex.EncodeToString(j.digest.Sum(nil))
 	m.jobs[id] = j
 	return j, nil
@@ -220,6 +222,7 @@ func (s *Server) handleResumableUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	id := q.Get("uploadId")
 	var init *resumeMeta
+	var window int
 	var revision string
 	var offset int64
 	switch op {
@@ -249,6 +252,12 @@ func (s *Server) handleResumableUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		revision = target.UpdatedAt
+		prefs, err := s.quick.Preferences(r.Context())
+		if err != nil {
+			quickError(w, err)
+			return
+		}
+		window = transfer.TransferTuning(prefs, "upload").Window
 		init = &in.resumeMeta
 		id = in.UploadID
 	case "chunk":
@@ -263,7 +272,7 @@ func (s *Server) handleResumableUpload(w http.ResponseWriter, r *http.Request) {
 		fileError(w, sftp.ErrInvalid)
 		return
 	}
-	j, err := m.lookup(owner, id, init, revision)
+	j, err := m.lookup(owner, id, init, revision, window)
 	if err != nil {
 		fileError(w, err)
 		return
@@ -459,7 +468,23 @@ func (j *resumeJob) writeBlock(ctx context.Context, data []byte) error {
 	if err != nil {
 		return err
 	}
-	n, err := f.Write(data)
+	// Keep HTTP block digests and acknowledgements independent of SFTP writes.
+	n := 0
+	for {
+		part := data[n:]
+		if j.window > 0 && len(part) > j.window {
+			part = part[:j.window]
+		}
+		var written int
+		written, err = f.Write(part)
+		n += written
+		if err != nil || written != len(part) || n == len(data) {
+			break
+		}
+		if err = ctx.Err(); err != nil {
+			break
+		}
+	}
 	closeErr := f.Close()
 	if err != nil {
 		return err
