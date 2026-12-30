@@ -258,6 +258,21 @@ type cached struct {
 	transport *xssh.Client
 	remote    *Remote
 }
+
+// Dedicated is a Remote bound to its own SSH transport. It is opened for
+// parallel transfer workers and releases both the SFTP session and transport
+// when Close is called.
+type Dedicated struct {
+	*Remote
+	transport *xssh.Client
+}
+
+func (d *Dedicated) Close() error {
+	err := d.Remote.c.Close()
+	_ = d.transport.Close()
+	return err
+}
+
 type Manager struct {
 	hub     *sshhub.Hub
 	mu      sync.Mutex
@@ -292,6 +307,33 @@ func (m *Manager) Client(ctx context.Context, id string) (*Remote, error) {
 	m.clients[id] = cached{c, r}
 	return r, nil
 }
+
+// Dial opens a dedicated, uncached transport and SFTP client for one parallel
+// transfer worker. Authorization and host-key verification match Client.
+func (m *Manager) Dial(ctx context.Context, id string) (*Dedicated, error) {
+	c, e := m.hub.DialFresh(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	// NewClient waits for the subsystem handshake without a context. A pause
+	// must also interrupt a server that never responds to this request.
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	sc, e := psftp.NewClient(c, psftp.UseConcurrentWrites(true))
+	stop()
+	if err := ctx.Err(); err != nil {
+		_ = c.Close()
+		if sc != nil {
+			_ = sc.Close()
+		}
+		return nil, err
+	}
+	if e != nil {
+		_ = c.Close()
+		return nil, e
+	}
+	return &Dedicated{Remote: &Remote{c: sc}, transport: c}, nil
+}
+
 func (m *Manager) Close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,14 +50,32 @@ type job struct {
 	cancel     context.CancelFunc
 	finished   chan struct{}
 	checkpoint copyCheckpoint
+	parallel   *parallelState
 	pausing    bool
 	stopping   bool
 }
 type Acquire func(context.Context, string) (sftp.FileSystem, error)
+type Option func(*Manager)
+
+// ExtraFileSystem owns a dedicated SSH transport, released by Close.
+type ExtraFileSystem interface {
+	sftp.FileSystem
+	io.Closer
+}
+
+type ExtraAcquire func(context.Context, string) (ExtraFileSystem, error)
+
+// WithExtraAcquire supplies an independent SFTP connection per extra worker.
+func WithExtraAcquire(fn ExtraAcquire) Option {
+	return func(m *Manager) { m.extra = fn }
+}
+
 type Manager struct {
 	mu          sync.Mutex
 	local       *sftp.Local
 	acquire     Acquire
+	extra       ExtraAcquire
+	extraInUse  map[string]int
 	jobs        map[string]*job
 	slots       map[string]chan struct{}
 	subscribers map[int]func(Task)
@@ -67,6 +86,14 @@ type Manager struct {
 	closeOnce   sync.Once
 	cleanMu     sync.Mutex
 	cleanedDirs map[string]chan struct{}
+	// Adaptive download tuning. These are observation windows and safety
+	// bounds, not an assumed bandwidth or a fixed connection count: the worker
+	// count starts at one and only grows while each added connection measurably
+	// increases throughput.
+	parallelWindow         time.Duration
+	maxParallelConnections int
+	minParallelGain        float64
+	parallelUnit           int64
 }
 
 const (
@@ -95,8 +122,22 @@ func transferBufferSize(total int64) int {
 	return int(total)
 }
 
-func New(local *sftp.Local, acquire Acquire) *Manager {
-	m := &Manager{local: local, acquire: acquire, jobs: map[string]*job{}, slots: map[string]chan struct{}{}, subscribers: map[int]func(Task){}}
+func New(local *sftp.Local, acquire Acquire, opts ...Option) *Manager {
+	m := &Manager{
+		local: local, acquire: acquire, jobs: map[string]*job{}, slots: map[string]chan struct{}{}, subscribers: map[int]func(Task){},
+		parallelWindow:         defaultParallelWindow,
+		maxParallelConnections: defaultMaxParallelConnections,
+		minParallelGain:        defaultMinParallelGain,
+		parallelUnit:           defaultParallelUnit,
+	}
+	if raw := os.Getenv("TERMDECK_SFTP_MAX_CONNECTIONS"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 64 {
+			m.maxParallelConnections = n
+		}
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
 	m.stopReaper = make(chan struct{})
 	m.cleanedDirs = map[string]chan struct{}{}
 	m.wg.Add(1)
@@ -494,6 +535,11 @@ func (m *Manager) copy(j *job) error {
 		}
 	} else if !os.IsNotExist(e) {
 		return e
+	}
+	// A single unit cannot be shared. Keep the original checkpoint format on resume.
+	canSplit := cp.part == "" && m.extra != nil && m.maxParallelConnections > 1 && totalSize > m.parallelUnit
+	if j.Direction == "download" && (j.parallel != nil || canSplit) {
+		return m.copyDownloadParallel(j, remote, from, to, totalSize, fi.ModTime())
 	}
 	src, e := srcFS.Open(from)
 	if e != nil {

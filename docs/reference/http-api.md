@@ -403,7 +403,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 任务对象包含 `transferId`、`sessionId`、`direction`、`localPath`、`remotePath`、`doneBytes`、`totalBytes`、`state`、`error`、`createdAt`、`updatedAt`，可选字段 `resumable` 表示支持暂停和继续。状态为 `queued`、`running`、`paused`、`done`、`failed` 或 `canceled`。此类任务由传输管理器执行，每会话 2 个并发槽，全局最多保留 1000 条任务记录。达到上限时回收最旧的已结束记录。暂停的可续传记录独立限制为最多 256 条，闲置 24 小时后自动清理记录与可访问的暂存文件；暂停过多时返回 `429`，不会占满全局任务上限。
 
-`overwrite=false` 的双栏上传、下载支持断点续传。对 `queued` 或 `running` 任务调用 `POST /api/transfers/{id}/pause` 保留暂存文件。对 `paused` 任务调用 `POST /api/transfers/{id}/resume`，引擎重新检查访问权限和会话配置，沿用原 `transferId` 和进度重新排队。状态不允许或配置已变更时返回 `409`。恢复上传或下载前都会完整重读并校验已确认前缀及暂存前缀，不再只采样首尾块。引擎重启后断点失效，启动和首次向远端目录上传时会清理可识别的旧暂存文件。
+`overwrite=false` 的双栏上传、下载支持断点续传。对 `queued` 或 `running` 任务调用 `POST /api/transfers/{id}/pause` 保留暂存文件。对 `paused` 任务调用 `POST /api/transfers/{id}/resume`，引擎重新检查访问权限和会话配置，沿用原 `transferId` 和进度重新排队。状态不允许或配置已变更时返回 `409`。恢复时完整重读并校验源文件和暂存文件的已确认部分。顺序传输校验连续前缀，并行下载校验所有已完成分块。引擎重启后断点失效，启动和首次向远端目录上传时会清理可识别的旧暂存文件。
 
 #### 浏览器分块上传
 

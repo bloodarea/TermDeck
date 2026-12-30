@@ -162,6 +162,7 @@ func (m *Manager) finishCopy(j *job, err error) {
 	m.mu.Lock()
 	if j.State == "done" {
 		j.checkpoint = copyCheckpoint{}
+		j.parallel = nil
 		m.mu.Unlock()
 		m.finish(j, nil)
 		return
@@ -182,6 +183,7 @@ func (m *Manager) finishCopy(j *job, err error) {
 		return
 	}
 	j.stopping = true
+	j.parallel = nil
 	m.mu.Unlock()
 	_ = m.discardCheckpoint(j)
 	j.checkpoint = copyCheckpoint{}
@@ -224,7 +226,7 @@ func (m *Manager) Resume(ctx context.Context, id, version string) (Task, error) 
 		return Task{}, sftp.ErrConflict
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	j := &job{Task: old.Task, req: old.req, checkpoint: old.checkpoint, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
+	j := &job{Task: old.Task, req: old.req, checkpoint: old.checkpoint, parallel: old.parallel, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
 	j.State, j.Error, j.UpdatedAt = "queued", "", time.Now().UTC()
 	m.jobs[id] = j
 	slot := m.slots[j.SessionID]
@@ -251,6 +253,7 @@ func (m *Manager) cancelPaused(j *job, ctx context.Context, version string) (Tas
 		return Task{}, err
 	}
 	j.checkpoint = copyCheckpoint{}
+	j.parallel = nil
 	j.State, j.Error, j.UpdatedAt = "canceled", "", time.Now().UTC()
 	out := j.Task
 	m.mu.Unlock()

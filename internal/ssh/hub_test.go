@@ -177,6 +177,16 @@ func TestHubAuthenticationReuseAndLock(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	fresh, e := h.DialFresh(ctx, s.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if fresh == c || authCount.Load() != 2 {
+		t.Fatal("dedicated transport must authenticate independently")
+	}
+	if e = fresh.Close(); e != nil {
+		t.Fatal(e)
+	}
 	again, e := h.Connect(ctx, s.ID)
 	if e != nil || again != c {
 		t.Fatal("transport not reused")
@@ -186,6 +196,9 @@ func TestHubAuthenticationReuseAndLock(t *testing.T) {
 		t.Fatal("closed shared client")
 	}
 	v.Lock()
+	if _, e = h.DialFresh(ctx, s.ID); !errors.Is(e, vault.ErrLocked) {
+		t.Fatal("fresh connection bypassed locked vault")
+	}
 	if _, e = h.Connect(ctx, s.ID); !errors.Is(e, vault.ErrLocked) {
 		t.Fatal("locked vault reused client")
 	}
@@ -220,6 +233,10 @@ func TestHubAuthenticationReuseAndLock(t *testing.T) {
 		t.Fatal(e)
 	}
 	s.AuthType = session.AuthPassword
+	before := authCount.Load()
+	if _, e = h.DialFresh(ctx, s.ID); PublicError(e).Code != "hostkey_changed" || authCount.Load() != before {
+		t.Fatal("fresh connection failed to reject changed host key before authentication")
+	}
 	if _, e = h.Test(ctx, s, session.Credential{Password: str("tdfx7Km2Q")}); PublicError(e).Code != "hostkey_changed" {
 		t.Fatal("changed key not refused")
 	}

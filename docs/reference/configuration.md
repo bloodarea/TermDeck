@@ -12,7 +12,7 @@
 
 ## 1. 环境变量总表
 
-TermDeck **没有配置文件**，全部运行参数来自环境变量，在 `config.Load()` 中读取（`internal/config/config.go:39`–`59`）。默认值定义在 `config.Default()`（`internal/config/config.go:28`–`36`）。
+TermDeck **没有配置文件**，运行参数来自环境变量。通用参数由 `config.Load()` 读取，默认值定义在 `config.Default()`。SFTP 下载连接上限在创建传输管理器时读取，修改后请重启引擎。
 
 | 变量名 | 作用 | 默认值 | 是否必须 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -22,6 +22,7 @@ TermDeck **没有配置文件**，全部运行参数来自环境变量，在 `co
 | `TERMDECK_WEB` | 前端构建产物目录 | `web/dist` | 否 | 目录内没有 `index.html` 时返回一段 HTML 占位文本 |
 | `TERMDECK_LOG_LEVEL` | 日志级别 | `info` | 否 | 只认 `debug`/`info`/`warn`/`error`，其他值按 `info` 处理 |
 | `TERMDECK_LOCAL_ROOT` | 服务端本地文件操作根目录 | `data/local` | 否 | 所有 `/api/local/*` 都被限制在此根内，越界与符号链接逃逸一律拒绝 |
+| `TERMDECK_SFTP_MAX_CONNECTIONS` | 每个会话用于双栏下载的 SSH 连接上限，含共享主连接 | `16` | 否 | 接受 `1`–`64` 的整数，非法值沿用默认值。设为 `1` 关闭多连接下载。两个并发任务共享额度，每条额外连接都要独立认证 |
 | `TERMDECK_ADMIN_USER` | 首次初始化时创建的管理员用户名 | `admin` | 否 | 仅在「用户表为空」的首次启动生效 |
 | `TERMDECK_ADMIN_PASSWORD` | 首次初始化时管理员口令 | 未设置则随机生成 | 否 | 仅在首次启动生效；生成值会打印到 stdout 并写入文件 |
 | `TERMDECK_X11_DISPLAY` | X11 转发使用的显示地址覆盖值 | 未设置（回退到 `DISPLAY`） | 否 | 只在会话 `options.x11=true` 时才被读取 |

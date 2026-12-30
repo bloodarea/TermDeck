@@ -44,7 +44,13 @@ func (s *Server) InitializeFiles() error {
 			return
 		}
 		s.files.remote = sftp.New(s.hub)
-		s.files.transfers = transfer.New(s.files.local, func(ctx context.Context, id string) (sftp.FileSystem, error) { return s.files.remote.Client(ctx, id) })
+		s.files.transfers = transfer.New(
+			s.files.local,
+			func(ctx context.Context, id string) (sftp.FileSystem, error) { return s.files.remote.Client(ctx, id) },
+			transfer.WithExtraAcquire(func(ctx context.Context, id string) (transfer.ExtraFileSystem, error) {
+				return s.files.remote.Dial(ctx, id)
+			}),
+		)
 	})
 	return s.files.err
 }

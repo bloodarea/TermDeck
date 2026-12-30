@@ -269,6 +269,28 @@ func (h *Hub) Connect(ctx context.Context, id string) (*xssh.Client, error) {
 	return client, nil
 }
 
+// DialFresh opens an uncached transport with the same authorization and host-key
+// verification as Connect. The caller owns the client and must close it; this is
+// used for parallel transfer workers that need independent TCP connections.
+func (h *Hub) DialFresh(ctx context.Context, id string) (*xssh.Client, error) {
+	s, err := h.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if s.Protocol != "" && s.Protocol != "ssh" {
+		return nil, &Error{Code: "invalid", Message: "This operation requires an SSH session"}
+	}
+	cred, err := h.repo.Credentials(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	client, _, err := h.dial(ctx, s, cred, 8*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
 // Test never stores a transport or trusts a key and bounds the whole probe to five seconds.
 func (h *Hub) Test(ctx context.Context, s session.Session, c session.Credential) (store.KnownHost, error) {
 	client, k, err := h.dial(ctx, s, c, 5*time.Second)
