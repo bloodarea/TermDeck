@@ -1,0 +1,26 @@
+/* 传输状态标签：状态色与浅色主题分别配置，确保深色和浅色背景上都清晰可辨。
+   注意事项：遵循 AGENTS.md > skills/ > 文件头注释。 */
+.transfer-status-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+.transfer-status-badge.is-running { color: #7dd3fc; background: rgba(24, 144, 255, .18); border-color: rgba(24, 144, 255, .48); }
+.transfer-status-badge.is-paused { color: #ffd666; background: rgba(250, 173, 20, .18); border-color: rgba(250, 173, 20, .48); }
+.transfer-status-badge.is-done { color: #95de64; background: rgba(82, 196, 26, .18); border-color: rgba(82, 196, 26, .48); }
+.transfer-status-badge.is-failed, .transfer-status-badge.is-canceled { color: #ff9c9c; background: rgba(255, 77, 79, .18); border-color: rgba(255, 77, 79, .48); }
+.transfer-status-badge.is-queued { color: #d9d9d9; background: rgba(255, 255, 255, .09); border-color: rgba(255, 255, 255, .22); }
+[data-theme='light'] .transfer-status-badge.is-running { color: #0958d9; background: #e6f4ff; border-color: #91caff; }
+[data-theme='light'] .transfer-status-badge.is-paused { color: #ad6800; background: #fff7e6; border-color: #ffd591; }
+[data-theme='light'] .transfer-status-badge.is-done { color: #237804; background: #f6ffed; border-color: #b7eb8f; }
+[data-theme='light'] .transfer-status-badge.is-failed, [data-theme='light'] .transfer-status-badge.is-canceled { color: #a8071a; background: #fff2f0; border-color: #ffccc7; }
+[data-theme='light'] .transfer-status-badge.is-queued { color: #595959; background: #f5f5f5; border-color: #d9d9d9; }

@@ -10,12 +10,12 @@ import type { TransferQueue } from './useTransferQueue'
 import QueueMenu from './QueueMenu'
 import { useQueueDrop } from './useQueueDrop'
 import { queueColumns } from './queueModel'
+import TransferStatusBadge from './TransferStatusBadge'
 import './queue.css'
 
 const tabs = { active: '队列的文件', failed: '传输失败', done: '成功的传输' }
 type Tab = keyof typeof tabs
 const keys = Object.keys(tabs) as Tab[]
-const labels = { queued: '等待中', running: '传输中', paused: '已暂停', done: '已完成', failed: '失败', canceled: '已取消' }
 const priorities = ['最低', '低', '普通', '高', '最高']
 
 function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: TransferQueue; onRetry: () => void; selected: boolean}) {
@@ -23,10 +23,13 @@ function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: T
   const active = isActive(task.state)
   const upload = task.direction === 'upload'
   const picker = useRef<HTMLInputElement>(null)
-  const label = task.pending && !queue.processing ? '队列已暂停' : task.sending
-    ? task.doneBytes >= task.totalBytes ? '等待服务器确认' : '正在发送' : labels[task.state]
   return <tr data-testid={`sftp-transfer-task-${task.id}`} data-task={task.id} data-state={task.state} aria-selected={selected}>
-    <td className="queue-align-start" title={task.localPath}>{task.localPath || task.name}</td>
+    <td className="queue-align-start queue-file-cell" title={task.localPath || task.name}>
+      <div className="queue-file">
+        <TransferStatusBadge state={task.state} testId={`sftp-transfer-status-${task.id}`} />
+        <span className="queue-file-name">{task.localPath || task.name}</span>
+      </div>
+    </td>
     <td className={upload ? 'is-up' : 'is-down'} title={t(upload ? '上传' : '下载')} aria-label={t(upload ? '上传' : '下载')}>{upload ? '→' : '←'}</td>
     <td className="queue-align-start" title={task.remotePath}>{task.remotePath || task.name}</td>
     <td className="queue-speed-cell">
@@ -39,7 +42,6 @@ function QueueRow({ task, queue, onRetry, selected }: {task: QueueTask; queue: T
       {priorities.map((label, i) => <option key={label} value={i - 2}>{t(label)}</option>)}
     </select> : t(priorities[(task.priority ?? 0) + 2])}</td>
     <td><div className="queue-state">
-      <span>{t(label)}</span>
       {(task.state === 'running' || task.state === 'paused') && <><progress max={Math.max(1, task.totalBytes)} value={task.doneBytes} aria-label={t('{name} 传输进度', {name: task.name})} />
         <span title={`${formatBytes1024(task.doneBytes)} / ${formatBytes1024(task.totalBytes)}`}>{task.progress}%</span></>}
       {task.error && <span className="queue-error" title={task.error} data-testid={`sftp-transfer-failure-${task.id}`}>{task.error}</span>}

@@ -33,6 +33,9 @@
 .sftp-queue .queue-state > button:first-of-type { margin-left: auto; }
 .sftp-queue .queue-state .queue-icon-button { display: grid; place-items: center; flex: 0 0 20px; width: 20px; height: 20px; padding: 0; border-radius: 3px; }
 .sftp-queue .queue-state .queue-icon-button svg { display: block; width: 12px; height: 12px; }
+.sftp-queue .queue-file-cell { overflow: hidden; }
+.sftp-queue .queue-file { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.sftp-queue .queue-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sftp-queue .queue-error { color: var(--sftp-link); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .sftp-queue > .queue-error { padding: 2px 6px; }
 .sftp-queue footer { flex: none; background: var(--strip); overflow-x: auto; scrollbar-width: thin; border-top: 1px solid var(--sftp-border); }

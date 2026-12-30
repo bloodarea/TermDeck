@@ -10,9 +10,9 @@ import type { SftpStore } from './sftpStore'
 import { isActive } from './uploadQueue'
 import { clearTransferHistory, removeTransferRecords, transferQueueFor, useTransferQueueSnapshot } from './useTransferQueue'
 import { sftpTransferPreview } from './sftpStatus'
+import TransferStatusBadge from './TransferStatusBadge'
 import './transfer-preview.css'
 
-const stateLabels = { queued: '等待中', running: '传输中', paused: '已暂停', done: '已完成', failed: '失败', canceled: '已取消' }
 function PlayIcon() {
   return <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2v8l7-4z" fill="currentColor" /></svg>
 }
@@ -98,7 +98,10 @@ export default function TransferQueuePreview({ store, onOpenQueue }: { store: Sf
         return <div key={task.id} className="pane-transfer-preview-item" data-testid={`pane-transfer-preview-item-${task.id}`} data-state={task.state}>
           <span className={`direction ${upload ? 'upload' : 'download'}`} title={t(upload ? '上传' : '下载')} aria-label={t(upload ? '上传' : '下载')}>{upload ? '↑' : '↓'}</span>
           <div className="pane-transfer-preview-info">
-            <div className="pane-transfer-preview-head"><span className="pane-transfer-preview-name" title={task.name}>{task.name}</span><span className="pane-transfer-preview-state">{t(stateLabels[task.state])}</span></div>
+            <div className="pane-transfer-preview-head">
+              <TransferStatusBadge state={task.state} testId={`pane-transfer-preview-state-${task.id}`} />
+              <span className="pane-transfer-preview-name" title={task.name}>{task.name}</span>
+            </div>
             <div className="pane-transfer-preview-progress" title={`${formatBytes1024(task.doneBytes)} / ${formatBytes1024(task.totalBytes)}`}>
               <span className="bar" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>
               <span>{active ? `${percent}%` : formatBytes1024(task.totalBytes)}</span>
