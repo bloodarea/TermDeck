@@ -2,7 +2,7 @@
 
 文档语言：中文
 
-适用版本：**0.3.0-alpha.3**（版本常量在 `internal/api/server.go:30`）。
+适用版本：**0.3.0-alpha.4**（版本常量在 `internal/api/server.go:30`）。
 
 **本文件是 TermDeck 接口的唯一权威来源。** 其他文档若与本文冲突，以本文为准；本文只描述代码里真实存在的路由、字段与状态码，凡只能推测的语义均显式标注「（推断，未见明确实现）」。
 
@@ -483,7 +483,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 ```json
 {
   "status": "ok",
-  "version": "0.3.0-alpha.3",
+  "version": "0.3.0-alpha.4",
   "uptimeSeconds": 3612,
   "loopbackOnly": true
 }
@@ -500,7 +500,7 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 ```json
 {
-  "version": "0.3.0-alpha.3"
+  "version": "0.3.0-alpha.4"
 }
 ```
 
@@ -593,6 +593,6 @@ JSON 接口的成功响应为 `application/json; charset=utf-8`（`internal/api/
 
 ## 8. 变更约定
 
-- 本文随 `api.Version` 一同演进；当前对应 `0.3.0-alpha.3`。
+- 本文随 `api.Version` 一同演进；当前对应 `0.3.0-alpha.4`。
 - `code` 字段视为稳定契约，`message` 视为展示文案。
 - 新增路由必须同时更新本文与 `internal/api` 下的测试，否则视为契约缺失。
