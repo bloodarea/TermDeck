@@ -93,12 +93,9 @@ func main() {
 	}
 
 	// 先显式监听，端口冲突时才能给出可读的中文提示，而不是只留一行日志。
-	ln, actual, err := bindListen(cfg.Listen, os.Getenv("TERMDECK_LISTEN") == "")
+	ln, actual, err := bindServerListen(cfg, srv, log)
 	if err != nil {
 		fatal(log, "端口无法监听：设置环境变量 TERMDECK_LISTEN 换一个端口（例如 127.0.0.1:49500）后重试", err)
-	}
-	if actual != cfg.Listen {
-		log.Warn("默认端口被占用，已改用其它端口", "wanted", cfg.Listen, "using", actual)
 	}
 	cfg.Listen = actual
 	log.Info("TermDeck 后端启动", "listen", cfg.Listen, "version", api.Version, "webDist", cfg.WebDist, "dataDir", dataDir)
@@ -184,6 +181,21 @@ func bindListen(listen string, allowFallback bool) (net.Listener, string, error)
 		lastErr = err
 	}
 	return nil, listen, lastErr
+}
+
+// bindServerListen binds the listener and publishes the actual address to the
+// API server before the launch URL is announced or opened in a browser.
+// 雷点：端口顺延后若不同步 srv，启动令牌链接仍会指向旧端口并落到另一个实例。
+func bindServerListen(cfg config.Config, srv *api.Server, log *slog.Logger) (net.Listener, string, error) {
+	ln, actual, err := bindListen(cfg.Listen, os.Getenv("TERMDECK_LISTEN") == "")
+	if err != nil {
+		return nil, cfg.Listen, err
+	}
+	if actual != cfg.Listen {
+		log.Warn("默认端口被占用，已改用其它端口", "wanted", cfg.Listen, "using", actual)
+	}
+	srv.SetListen(actual)
+	return ln, actual, nil
 }
 
 // fileExists 报告路径是否为已存在的文件（目录不算）。

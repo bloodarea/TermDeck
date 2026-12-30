@@ -105,6 +105,13 @@ func New(cfg config.Config, repo *session.SQLiteRepo, a *auth.Service, st *store
 	})
 	return s
 }
+
+// SetListen records the address actually bound by the HTTP listener. When the
+// default port falls back to an adjacent port, the launch URL and token gate
+// must advertise that actual address instead of the originally requested one.
+// Call before serving HTTP requests or announcing the launch URL.
+func (s *Server) SetListen(addr string) { s.cfg.Listen = addr }
+
 func (s *Server) Handler() http.Handler {
 	protected := s.launchTokenMiddleware(auth.RequireAuth(s.auth, http.HandlerFunc(s.protected)))
 	return s.withRecover(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

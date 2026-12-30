@@ -3,10 +3,15 @@
 package main
 
 import (
+	"io"
+	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"termdeck/internal/api"
 	"termdeck/internal/auth"
+	"termdeck/internal/config"
 	"termdeck/internal/store"
 	"termdeck/internal/vault"
 	"testing"
@@ -104,5 +109,32 @@ func TestNextListenAddrs(t *testing.T) {
 	got = nextListenAddrs("not-an-address", true)
 	if len(got) != 1 || got[0] != "not-an-address" {
 		t.Fatalf("invalid listen must be returned as-is, got %v", got)
+	}
+}
+
+// TestBindServerListenPublishesActualPort reproduces a launch while another
+// instance owns the requested port: the launch URL must carry the fallback port
+// so the new instance's token is sent back to the instance that issued it.
+func TestBindServerListenPublishesActualPort(t *testing.T) {
+	t.Setenv("TERMDECK_LISTEN", "")
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	cfg := config.Default()
+	cfg.Listen = occupied.Addr().String()
+	srv := api.New(cfg, nil, nil, nil, nil)
+	ln, actual, err := bindServerListen(cfg, srv, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if actual == cfg.Listen {
+		t.Fatalf("expected a fallback port while %s is occupied", cfg.Listen)
+	}
+	want := "http://" + actual + "/?t=" + srv.LaunchToken()
+	if got := srv.LaunchURL(); got != want {
+		t.Fatalf("launch URL %q does not match bound port URL %q", got, want)
 	}
 }
