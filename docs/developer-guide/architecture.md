@@ -1,7 +1,7 @@
 # TermDeck 架构概览
 
 > **文档语言：中文**
-> 适用版本：0.3.0-alpha.4（见 `internal/api/server.go` 的 `Version` 常量）
+> 适用版本：0.3.0-alpha.5（见 `internal/api/server.go` 的 `Version` 常量）
 > 读者：需要读懂或修改本仓库代码的贡献者。本文只描述当前代码里已实现的行为；标注「尚未实现」的地方是代码中确实不存在的部分。
 
 TermDeck 由两个 Go 可执行文件组成：`TermDeck.exe`（启动器，`cmd/launcher`）负责定位引擎与界面、注入路径、等待引擎退出；`core/termdeck-core.exe`（引擎，`cmd/termdeck`）提供 REST/WebSocket 接口并托管 React 单页前端。浏览器打开即用，不依赖 Electron 或本机客户端。
